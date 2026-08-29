@@ -460,6 +460,7 @@
     // right = deeper pump, so the slider reads the way producers think
     'm-pump': { param: 'duckDepth', scale: 1 / 100, invert: true },
     'm-kickchar': { param: 'kickAttack', scale: 1 },
+    'm-morph': { param: 'wtPos', scale: 1 / 100 },
   };
 
   function bindMacro(id) {
@@ -475,6 +476,135 @@
         seq.pattern.auto[param][idx] = value;
         e.target.closest('.macro').classList.add('automated');
       }
+    });
+  }
+
+  function syncVoiceMode() {
+    const robot = engine.params.voiceMode === 'robot';
+    const btn = $('voice-mode');
+    btn.textContent = robot ? 'ROBOT' : 'TAPE';
+    btn.classList.toggle('armed', robot);
+    $('fred-formant').classList.toggle('inactive', !robot);
+  }
+
+  /* ---------- DUCK SHAPE: draw the sidechain curve (Gatekeeper-style) ----------
+     32 points spanning one beat. The engine replays the drawn curve on every
+     kick, scaled by the PUMP macro; null means the classic ramp, so CLASSIC
+     just clears the curve. Lives in engine.params, so share links, autosave
+     and WAV export all carry it for free. */
+
+  const DUCK_N = 32;
+  const DUCK_PRESETS = {
+    classic: null,
+    pump: Array.from({ length: DUCK_N }, (_, i) => +Math.pow(i / (DUCK_N - 1), 1.6).toFixed(3)),
+    gate: Array.from({ length: DUCK_N }, (_, i) => (i / DUCK_N < 0.55 ? 0 : 1)),
+    double: Array.from({ length: DUCK_N }, (_, i) => +Math.pow(((i / DUCK_N) * 2) % 1, 1.4).toFixed(3)),
+  };
+
+  // the ramp the engine plays when no curve is drawn, sampled onto the grid —
+  // both the "you are here" display and the starting point when drawing begins
+  function duckClassicShape() {
+    const beat = 60 / seq.bpm;
+    const rel = Math.max(0.02, Math.min(1, engine.params.duckRelease / beat));
+    return Array.from({ length: DUCK_N }, (_, i) => +Math.min(1, i / (DUCK_N - 1) / rel).toFixed(3));
+  }
+
+  function sameCurve(a, b) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
+      a.every((v, i) => Math.abs(v - b[i]) < 0.002);
+  }
+
+  function drawDuckShape() {
+    const cv = $('duck-canvas');
+    const c2 = cv.getContext('2d');
+    const W = cv.width;
+    const H = cv.height;
+    const drawn = Array.isArray(engine.params.duckCurve);
+    const c = drawn ? engine.params.duckCurve : duckClassicShape();
+    c2.clearRect(0, 0, W, H);
+
+    // quarter markers so the shape reads in time
+    c2.strokeStyle = 'rgba(128, 128, 140, 0.18)';
+    c2.lineWidth = 1;
+    for (let q = 1; q < 4; q++) {
+      c2.beginPath();
+      c2.moveTo((W / 4) * q, 0);
+      c2.lineTo((W / 4) * q, H);
+      c2.stroke();
+    }
+
+    const px = (i) => (W * i) / (c.length - 1);
+    const py = (v) => H - 1.5 - v * (H - 3);
+    c2.beginPath();
+    c2.moveTo(0, H);
+    for (let i = 0; i < c.length; i++) c2.lineTo(px(i), py(c[i]));
+    c2.lineTo(W, H);
+    c2.closePath();
+    c2.fillStyle = drawn ? 'rgba(163, 230, 53, 0.13)' : 'rgba(128, 128, 140, 0.10)';
+    c2.fill();
+
+    c2.beginPath();
+    for (let i = 0; i < c.length; i++) (i ? c2.lineTo(px(i), py(c[i])) : c2.moveTo(px(i), py(c[i])));
+    c2.strokeStyle = drawn ? 'rgba(163, 230, 53, 0.9)' : 'rgba(160, 160, 172, 0.55)';
+    c2.lineWidth = 1.5;
+    c2.stroke();
+
+    document.querySelectorAll('.duck-pre').forEach((b) => {
+      const preset = DUCK_PRESETS[b.dataset.duck];
+      b.classList.toggle('armed', preset ? drawn && sameCurve(preset, engine.params.duckCurve) : !drawn);
+    });
+  }
+
+  function wireDuckDraw() {
+    const cv = $('duck-canvas');
+    let drawing = false;
+    let last = null;
+
+    const paint = (e) => {
+      const r = cv.getBoundingClientRect();
+      const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      const y = +(1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))).toFixed(3);
+      const i = Math.round(x * (DUCK_N - 1));
+      const c = Array.isArray(engine.params.duckCurve)
+        ? engine.params.duckCurve.slice()
+        : duckClassicShape(); // start editing from what is audible right now
+      if (last && Math.abs(i - last.i) > 1) {
+        // interpolate between events so fast strokes don't leave gaps
+        const lo = Math.min(i, last.i);
+        const hi = Math.max(i, last.i);
+        const [vLo, vHi] = i > last.i ? [last.y, y] : [y, last.y];
+        for (let k = lo; k <= hi; k++) c[k] = +(vLo + ((vHi - vLo) * (k - lo)) / (hi - lo)).toFixed(3);
+      } else {
+        c[i] = y;
+      }
+      last = { i, y };
+      engine.params.duckCurve = c; // read at the next kick — no graph rebuild needed
+      drawDuckShape();
+    };
+
+    cv.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      drawing = true;
+      last = null;
+      cv.setPointerCapture(e.pointerId);
+      paint(e);
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (drawing) paint(e);
+    });
+    const stop = () => {
+      drawing = false;
+      last = null;
+    };
+    cv.addEventListener('pointerup', stop);
+    cv.addEventListener('pointercancel', stop);
+
+    document.querySelectorAll('.duck-pre').forEach((b) => {
+      b.addEventListener('click', () => {
+        const preset = DUCK_PRESETS[b.dataset.duck];
+        engine.params.duckCurve = preset ? preset.slice() : null;
+        drawDuckShape();
+      });
     });
   }
 
@@ -586,6 +716,18 @@
     $('vpitch').addEventListener('input', (e) => {
       engine.params.voicePitch = +e.target.value;
       $('vpitch-val').textContent = e.target.value;
+    });
+
+    // TAPE <-> ROBOT: robot is granular — PITCH forces the note, FORMANT
+    // moves the character independently (the Manipulator trick)
+    $('voice-mode').addEventListener('click', () => {
+      const robot = engine.params.voiceMode !== 'robot';
+      engine.setParam('voiceMode', robot ? 'robot' : 'tape');
+      syncVoiceMode();
+    });
+    $('vformant').addEventListener('input', (e) => {
+      engine.setParam('voiceFormant', +e.target.value / 100);
+      $('vformant-val').textContent = e.target.value;
     });
 
     $('mic-btn').addEventListener('click', () => {
@@ -724,7 +866,7 @@
     c.clearRect(0, 0, W, H);
     const data = buffer.getChannelData(0);
     const step = Math.max(1, Math.floor(data.length / W));
-    c.strokeStyle = 'rgba(61, 255, 192, 0.9)';
+    c.strokeStyle = 'rgba(52, 211, 153, 0.9)';
     c.lineWidth = 1;
     c.beginPath();
     for (let x = 0; x < W; x++) {
@@ -739,7 +881,7 @@
     }
     c.stroke();
     // slice boundaries
-    c.strokeStyle = 'rgba(207, 200, 238, 0.35)';
+    c.strokeStyle = 'rgba(139, 139, 148, 0.4)';
     for (let s = 1; s < 8; s++) {
       const x = (W / 8) * s;
       c.beginPath();
@@ -928,10 +1070,11 @@
     $('swing-val').textContent = Math.round(seq.swing * 100) + '%';
 
     // reset to genre-neutral defaults first so presets only carry overrides
-    // (master + voice pitch are performance controls — preserve them)
-    const master = engine.params.master;
-    const voicePitch = engine.params.voicePitch;
-    Object.assign(engine.params, PSY.Engine.DEFAULTS, p.engine, { master, voicePitch });
+    // (master, FRED settings and a drawn duck shape are performance
+    // controls the user set by hand — preserve them across preset loads)
+    const { master, voicePitch, voiceMode, voiceFormant, duckCurve } = engine.params;
+    Object.assign(engine.params, PSY.Engine.DEFAULTS, p.engine,
+      { master, voicePitch, voiceMode, voiceFormant, duckCurve });
     engine._updateDrive();
     for (const [t, v] of Object.entries(p.levels)) engine.setTrackLevel(t, v);
 
@@ -970,6 +1113,11 @@
     $('m-kickchar').value = P.kickAttack;
     $('vpitch').value = P.voicePitch;
     $('vpitch-val').textContent = P.voicePitch;
+    $('m-morph').value = Math.round((P.wtPos != null ? P.wtPos : 0.35) * 100);
+    $('vformant').value = Math.round((P.voiceFormant || 1) * 100);
+    $('vformant-val').textContent = Math.round((P.voiceFormant || 1) * 100);
+    syncVoiceMode();
+    drawDuckShape();
     $('mode').textContent = seq.mode.toUpperCase();
     $('mode').classList.toggle('song', seq.mode === 'song');
     $('mode').setAttribute('aria-pressed', String(seq.mode === 'song'));
@@ -1283,6 +1431,7 @@
 
     // macros (with automation capture when AUTO is armed)
     for (const id of Object.keys(MACRO_MAP)) bindMacro(id);
+    wireDuckDraw();
 
     // Voice selects: swap the synth topology without reloading a preset (which
     // would overwrite all four slots). Both params are read at trigger time and
@@ -1290,8 +1439,8 @@
     // Changing a voice also snaps its paired envelope macro — a reese/log gate
     // is floored well above a psy 16th, so keeping the psy decay would drone.
     const STYLE_PAIRS = {
-      bassStyle: { roll: 55, reese: 300, log: 130, reverse: 300 },
-      leadStyle: { acid: 13, saws: 5, fm: 8, pluck: 3, chord: 2, tumbi: 4, cowbell: 4, screech: 8 },
+      bassStyle: { roll: 55, morph: 70, reese: 300, log: 130, reverse: 300 },
+      leadStyle: { acid: 13, saws: 5, morph: 5, fm: 8, pluck: 3, chord: 2, tumbi: 4, cowbell: 4, screech: 8 },
     };
     $('bass-style').addEventListener('change', (e) => {
       engine.setParam('bassStyle', e.target.value);

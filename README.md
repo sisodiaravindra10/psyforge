@@ -85,6 +85,13 @@ played at the mic). The clip is sliced into 8 equal chunks on the green
 - **Scroll a VOICE cell** to pick which slice it plays
 - **PITCH** shifts the whole voice ±12 semitones — chipmunk up or slowed down,
   the classic voice-note flip
+- **TAPE / ROBOT** toggles the playback engine. TAPE is the classic
+  playback-rate flip (pitch and speed locked together). **ROBOT** is granular
+  resynthesis in the style of Infected Mushroom's Manipulator: grains fire at
+  the pitch you set (so PITCH forces the line onto a note *without changing
+  its length*) while **FORMANT** resamples the grains — below 100% the voice
+  gets deeper and darker, above it smaller and brighter, and the pitch stays
+  put. Both modes render into the WAV export.
 - Slices are sidechain-ducked under the kick (the Fred pump) and feed the
   delay web — and because the clip lives in the audio graph, it **renders
   into the WAV export**
@@ -121,7 +128,15 @@ the WAV export too.
 - **space** — play/stop · **B** — build · **1–4** — switch pattern A–D
 - Root note & scale selectors retune the whole pattern (Phrygian is *the* psy scale;
   Phrygian Dominant / Harmonic Minor for goa flavor)
-- Sound design macros: bass cutoff & decay, lead resonance, delay mix, drive
+- Sound design macros: bass cutoff & decay, lead resonance, delay mix, drive,
+  pump, kick character, **MORPH** (wavetable position for the Morph voices)
+- **Morph (wavetable)** bass & lead voices scan an 8-frame table (saw morphing
+  into a narrowing bright pulse, Serum-style) — sweep or automate MORPH for
+  spectral movement that a filter can't make
+- **DUCK SHAPE** — draw the sidechain curve the kick imposes (Gatekeeper /
+  VolumeShaper-style). One beat long, replayed on every kick, scaled by PUMP.
+  Presets: CLASSIC ramp, PUMP swell, trance GATE, DOUBLE pump. It's saved in
+  share links and renders into the WAV export
 - **SWING** — pushes the odd 16ths late (psy is usually straight; a touch works on prog)
 - **TYPE box** (bottom-left of the visualizer) — up to 12 letters/digits, rendered
   as beat-reactive LED-wall pixel letters over the shader: columns ripple with

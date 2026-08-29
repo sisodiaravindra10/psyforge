@@ -6,17 +6,15 @@
 <title>PSYFORGE — psytrance beat forge</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Monoton&family=Chakra+Petch:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<div class="scanlines" aria-hidden="true"></div>
-
 <header class="top">
   <div class="brand">
     <h1 class="logo">PSYFORGE</h1>
-    <p class="tagline">psytrance beat forge &middot; 100% synthesized in your browser</p>
+    <p class="tagline">beat forge &middot; synthesized in your browser</p>
   </div>
 
   <div class="transport">
@@ -149,7 +147,7 @@
 
   <section class="fredmode panel">
     <h2 class="panel-title">FRED MODE — real human voice notes
-      <span class="pad-hint">record a 10&ndash;20 word line (yours or a friend's) &middot; it slices onto 8 pads &middot; <b>drag a pad (or a piece of the waveform) straight onto the grid</b> &middot; or arm GRID to punch slices in live &middot; PITCH = chipmunk / slowed</span>
+      <span class="pad-hint">record a 10&ndash;20 word line (yours or a friend's) &middot; it slices onto 8 pads &middot; <b>drag a pad (or a piece of the waveform) straight onto the grid</b> &middot; or arm GRID to punch slices in live &middot; ROBOT forces the line onto PITCH while FORMANT bends the character</span>
     </h2>
     <div class="fred-top">
       <button id="mic-btn" class="rec-btn mic-btn" title="Record up to 10 seconds from your microphone">&#127908; REC LINE</button>
@@ -157,6 +155,13 @@
       <div class="macro fred-pitch">
         <label for="vpitch">PITCH <span id="vpitch-val" class="val">0</span> ST</label>
         <input type="range" id="vpitch" min="-12" max="12" step="1" value="0">
+      </div>
+      <button id="voice-mode" class="mini-btn voice-mode-btn"
+              title="TAPE = classic playback-rate chipmunk (pitch and speed locked). ROBOT = granular resynthesis — PITCH forces the line onto a note without changing its length, FORMANT moves the vocal character independently">TAPE</button>
+      <div class="macro fred-formant inactive" id="fred-formant">
+        <label for="vformant">FORMANT <span id="vformant-val" class="val">100</span>%</label>
+        <input type="range" id="vformant" min="50" max="200" step="1" value="100"
+               title="ROBOT only — resamples the grains: <100% deeper/darker, >100% smaller/brighter, pitch stays put">
       </div>
     </div>
     <div class="pad-row">
@@ -177,6 +182,7 @@
           <label for="bass-style">BASS VOICE</label>
           <select id="bass-style" title="Swap the bass synthesis without reloading a preset">
             <option value="roll">Roll (psy)</option>
+            <option value="morph">Morph (wavetable)</option>
             <option value="reese">Reese (dnb)</option>
             <option value="log">Log drum (amapiano)</option>
             <option value="reverse">Reverse (hardstyle)</option>
@@ -187,6 +193,7 @@
           <select id="lead-style" title="Swap the lead synthesis without reloading a preset">
             <option value="acid">Acid 303</option>
             <option value="saws">Detuned saws</option>
+            <option value="morph">Morph (wavetable)</option>
             <option value="fm">FM squelch</option>
             <option value="pluck">Pluck</option>
             <option value="chord">Chord stab</option>
@@ -230,6 +237,22 @@
           <input type="range" id="m-kickchar" min="200" max="2200" step="20" value="1700"
                  title="Pitch-sweep start: low is a boomy EDM kick, high is the clicky psy kick">
         </div>
+        <div class="macro">
+          <label for="m-morph">MORPH</label>
+          <input type="range" id="m-morph" min="0" max="100" step="1" value="35"
+                 title="Wavetable position for the Morph bass/lead — scans a saw into a narrow bright pulse (automatable with AUTO)">
+        </div>
+      </div>
+      <div class="duckdraw">
+        <span class="macro-label">DUCK SHAPE <span class="duck-hint">draw the sidechain — one beat, replayed on every kick &middot; PUMP sets how deep</span></span>
+        <canvas id="duck-canvas" width="256" height="64"
+                title="Draw the gain curve the kick imposes on bass/lead/voices — like Gatekeeper/VolumeShaper"></canvas>
+        <div class="duck-presets">
+          <button class="mini-btn duck-pre" data-duck="classic" title="The classic ramp: instant dip, linear recovery">CLASSIC</button>
+          <button class="mini-btn duck-pre" data-duck="pump" title="Slow exponential swell back in — the EDM pump">PUMP</button>
+          <button class="mini-btn duck-pre" data-duck="gate" title="Hard silence then snap open — trance gate">GATE</button>
+          <button class="mini-btn duck-pre" data-duck="double" title="Two pumps per beat">DOUBLE</button>
+        </div>
       </div>
     </div>
 
@@ -254,6 +277,8 @@
         <span><b>drag</b> a FRED slice onto the grid = place it</span>
         <span><b>&#8984;Z</b> undo</span>
         <span><b>drop</b> an audio file on FRED MODE = load a voice</span>
+        <span><b>draw</b> on DUCK SHAPE = custom sidechain pump</span>
+        <span><b>ROBOT</b> in FRED = pitch-locked voice, FORMANT bends it</span>
       </p>
     </div>
   </section>

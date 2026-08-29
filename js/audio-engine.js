@@ -28,6 +28,10 @@
         hatDecayClosed: 0.065,
         hatDecayOpen: 0.23,
         voicePitch: 0,    // semitone shift for the sampled voice-note slices
+        voiceMode: 'tape',  // 'tape' = playbackRate chipmunk | 'robot' = granular, pitch/formant decoupled
+        voiceFormant: 1.0,  // ROBOT only: grain resample factor — moves formants, not pitch
+        wtPos: 0.35,      // wavetable position for the 'morph' bass/lead (0..1, automatable)
+        duckCurve: null,  // drawn sidechain shape (array of 0..1 over one beat) — null = classic ramp
         master: 0.85,
       };
     }
@@ -171,6 +175,10 @@
       const data = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
 
+      // 8-frame wavetable for the 'morph' bass/lead (built per-context —
+      // PeriodicWaves are bound to the ctx, so offline renders rebuild them)
+      this._wtFrames = Engine.buildWavetable(ctx);
+
       this.setTempo(145);
     }
 
@@ -186,6 +194,54 @@
         curve[i] = Math.tanh(k * x);
       }
       return curve;
+    }
+
+    // Serum-style wavetable: 8 frames morphing saw -> narrowing bright pulse.
+    // Each frame is a normalized PeriodicWave; voices play two adjacent frames
+    // crossfaded by wtPos, so the MORPH macro scans the table smoothly and the
+    // harmonics move the way a wavetable scan does, not the way a filter does.
+    static buildWavetable(ctx) {
+      const H = 48;
+      const frames = [];
+      for (let k = 0; k < 8; k++) {
+        const m = k / 7;
+        const duty = 0.5 - 0.42 * m; // pulse narrows across the table
+        const real = new Float32Array(H + 1);
+        const imag = new Float32Array(H + 1);
+        for (let n = 1; n <= H; n++) {
+          const saw = 1 / n;
+          const pulse = (Math.sin(Math.PI * n * duty) * 2) / (Math.PI * n);
+          const tilt = 1 + m * Math.min(1.5, n / 12); // brights rise along the scan
+          imag[n] = (saw * (1 - 0.75 * m) + pulse * (0.25 + 0.75 * m)) * tilt;
+        }
+        frames.push(ctx.createPeriodicWave(real, imag));
+      }
+      return frames;
+    }
+
+    // two adjacent frames crossfaded equal-power by wtPos, into `dest`
+    _wtOscs(t, freq, dest, stopAt, from = null) {
+      const fr = this._wtFrames;
+      const pos = Math.max(0, Math.min(0.999, this.params.wtPos)) * (fr.length - 1);
+      const i = Math.floor(pos);
+      const x = pos - i;
+      const pair = [
+        [fr[i], Math.cos((x * Math.PI) / 2)],
+        [fr[Math.min(i + 1, fr.length - 1)], Math.sin((x * Math.PI) / 2)],
+      ];
+      for (const [wave, lvl] of pair) {
+        if (lvl < 0.001) continue;
+        const o = this.ctx.createOscillator();
+        o.setPeriodicWave(wave);
+        o.frequency.setValueAtTime(from || freq, t);
+        if (from) o.frequency.exponentialRampToValueAtTime(freq, t + 0.055);
+        const g = this.ctx.createGain();
+        g.gain.value = lvl;
+        o.connect(g);
+        g.connect(dest);
+        o.start(t);
+        o.stop(stopAt);
+      }
     }
 
     _updateDrive(t) {
@@ -228,6 +284,7 @@
     setTempo(bpm) {
       if (!this.ctx) return;
       const beat = 60 / bpm;
+      this._beatDur = beat; // duck curves span exactly one beat
       if (!this._tempoInit) {
         // jump directly before any audio flows (delayTime defaults to 0)
         this._tempoInit = true;
@@ -288,7 +345,20 @@
 
     duckAt(t) {
       const g = this.duck.gain;
+      const c = this.params.duckCurve;
       g.cancelScheduledValues(t);
+      if (Array.isArray(c) && c.length >= 4) {
+        // drawn curve (Gatekeeper-style): the shape spans one beat and every
+        // kick replays it. PUMP still means "how hard": depth d turns a curve
+        // value v into 1-(1-v)*(1-d), so the classic ramp is the identity case.
+        const dur = (this._beatDur || 0.414) * 0.98;
+        const depth = 1 - this.params.duckDepth;
+        g.setValueAtTime(1 - (1 - c[0]) * depth, t);
+        for (let i = 1; i < c.length; i++) {
+          g.linearRampToValueAtTime(1 - (1 - c[i]) * depth, t + (dur * i) / (c.length - 1));
+        }
+        return;
+      }
       g.setValueAtTime(this.params.duckDepth, t);
       g.linearRampToValueAtTime(1, t + this.params.duckRelease);
     }
@@ -393,7 +463,52 @@
       if (style === 'reese') return this._bassReese(t, freq, vel, stepDur);
       if (style === 'log') return this._bassLog(t, freq, vel);
       if (style === 'reverse') return this._bassReverse(t, freq, vel, stepDur);
+      if (style === 'morph') return this._bassMorph(t, freq, vel);
       this._bassRoll(t, freq, vel);
+    }
+
+    // wavetable morph bass: the rolling-bass envelope and filter, but the
+    // source scans the 8-frame table (MORPH macro / wtPos, automatable)
+    _bassMorph(t, freq, vel = 1) {
+      const ctx = this.ctx;
+      const p = this.params;
+
+      const mix = ctx.createGain();
+      const body = ctx.createOscillator(); // sine layer for low-end weight
+      body.type = 'sine';
+      body.frequency.value = freq;
+      const bodyG = ctx.createGain();
+      bodyG.gain.value = 0.45;
+      body.connect(bodyG);
+      bodyG.connect(mix);
+
+      const f1 = ctx.createBiquadFilter();
+      const f2 = ctx.createBiquadFilter();
+      f1.type = f2.type = 'lowpass';
+      f1.Q.value = 0.8;
+      f2.Q.value = 1.8;
+      const peak = Math.min(4200, Math.max(160, p.bassCutoff * (0.7 + 0.55 * vel)));
+      const fallTime = Math.max(0.05, p.bassDecay * 1.4);
+      for (const f of [f1, f2]) {
+        f.frequency.setValueAtTime(peak, t);
+        f.frequency.exponentialRampToValueAtTime(110, t + fallTime);
+      }
+
+      const g = ctx.createGain();
+      const decay = Math.max(0.07, p.bassDecay * 2.4);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.85 * vel, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      const end = t + decay + 0.08;
+      this._wtOscs(t, freq, mix, end);
+      body.start(t);
+      body.stop(end);
+
+      mix.connect(f1);
+      f1.connect(f2);
+      f2.connect(g);
+      g.connect(this.driveGain);
     }
 
     // dnb Reese: two saws slowly beating against each other + sub sine
@@ -754,6 +869,27 @@
         return;
       }
 
+      if (style === 'morph') {
+        // wavetable morph lead: scans the same table as the morph bass —
+        // automate MORPH for spectral movement instead of filter sweeps
+        const fil = ctx.createBiquadFilter();
+        fil.type = 'lowpass';
+        fil.Q.value = Math.min(p.leadRes, 6);
+        const fBase = 300;
+        fil.frequency.setValueAtTime(fBase + p.leadEnv * (0.35 + 0.65 * vel), t);
+        fil.frequency.exponentialRampToValueAtTime(fBase, t + 0.28);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.34 * vel, t + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+
+        this._wtOscs(t, freq, fil, t + 0.38, from);
+        fil.connect(g);
+        g.connect(out);
+        return;
+      }
+
       if (style === 'pluck') {
         // Avicii pluck: bright triangle+saw pair, fast filter drop, long echo
         const o1 = ctx.createOscillator();
@@ -956,6 +1092,7 @@
     // (chipmunk up / slowed down, the classic voice-note flip)
     voice(t, slice = 0, vel = 1) {
       if (!this.voiceBuffer || !this.ctx) return;
+      if (this.params.voiceMode === 'robot') return this._voiceRobot(t, slice, vel);
       const ctx = this.ctx;
       const buf = this.voiceBuffer;
       const n = this.voiceSlices;
@@ -983,6 +1120,64 @@
       g.connect(send);
       send.connect(this.sends.voice);
       src.start(t, offset, content + 0.03);
+    }
+
+    // ROBOT: Manipulator-style pitch/formant decoupling via granular
+    // resynthesis. Grains fire at the forced pitch (period = 1/f0) while the
+    // read head advances at natural speed — so PITCH no longer changes the
+    // duration, it forces the line onto a note; each grain is resampled by
+    // voiceFormant, which moves the vocal character WITHOUT moving the pitch.
+    _voiceRobot(t, slice = 0, vel = 1) {
+      const ctx = this.ctx;
+      const buf = this.voiceBuffer;
+      const n = this.voiceSlices;
+      const segDur = buf.duration / n;
+      const offset = Math.min(slice, n - 1) * segDur;
+      const content = Math.min(segDur * 1.15, buf.duration - offset);
+
+      const f0 = 110 * Math.pow(2, (this.params.voicePitch || 0) / 12);
+      const period = 1 / f0;
+      // grains NARROWER than the period (gaps between them): full-overlap
+      // windows sum to unity and reconstruct the source transparently, so the
+      // forced pitch would vanish — the gap is what imposes f0 as an actual
+      // fundamental (glottal-pulse style), keeping the source's formants
+      const grainDur = period * 0.85;
+      const formant = Math.max(0.5, Math.min(2, this.params.voiceFormant || 1));
+      const grains = Math.min(400, Math.floor(content / period));
+      if (grains < 2) return;
+
+      const out = ctx.createGain();
+      const a = 1.3 * vel; // makes up for the inter-grain gaps
+      const total = grains * period;
+      out.gain.setValueAtTime(0, t);
+      out.gain.linearRampToValueAtTime(a, t + 0.006);
+      out.gain.setValueAtTime(a, t + Math.max(0.01, total - 0.045));
+      out.gain.linearRampToValueAtTime(0, t + total);
+
+      for (let k = 0; k < grains; k++) {
+        const gt = t + k * period;
+        const read = offset + k * period; // natural-speed read head
+        if (read >= buf.duration - 0.005) break;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = formant;
+        const w = ctx.createGain();
+        w.gain.setValueAtTime(0, gt);
+        w.gain.linearRampToValueAtTime(1, gt + grainDur / 2);
+        w.gain.linearRampToValueAtTime(0, gt + grainDur);
+        src.connect(w);
+        w.connect(out);
+        // start()'s duration is in buffer seconds — the grain consumes
+        // grainDur*formant of source to last grainDur on the clock
+        src.start(gt, read, Math.min(grainDur * formant + 0.005, buf.duration - read));
+        src.stop(gt + grainDur + 0.01);
+      }
+
+      const send = ctx.createGain();
+      send.gain.value = Math.min(0.4, this.params.delayMix * 0.5);
+      out.connect(this.tracks.voice);
+      out.connect(send);
+      send.connect(this.sends.voice);
     }
 
     // dark-psy zap: FM'd fast pitch-drop laser into the delay web
