@@ -3,86 +3,96 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PSYFORGE — psytrance beat forge</title>
+<title>PSYFORGE · psytrance beat forge</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="top">
   <div class="brand">
-    <h1 class="logo">PSYFORGE</h1>
-    <p class="tagline">beat forge &middot; synthesized in your browser</p>
+    <h1 class="logo">PSYFORGE<span class="beat-dot" aria-hidden="true"></span></h1>
+    <p class="tagline">A psytrance instrument. Every sound synthesized live in your browser.</p>
+  </div>
+
+  <div class="tgroup tg-perform">
+    <button id="play" class="play-btn" title="Play / Stop (Space)">
+      <span class="play-icon" aria-hidden="true">&#9654;</span>
+      <span class="play-label">PLAY</span>
+    </button>
+    <button id="build" class="build-btn" title="Queue a 2-bar snare-roll build at the next bar (while playing)" disabled>BUILD</button>
   </div>
 
   <div class="transport">
-    <button id="play" class="play-btn" title="Play / Stop (Space)">
-      <span class="play-icon">&#9654;</span>
-      <span class="play-label">PLAY</span>
-    </button>
+    <div class="tgroup tg-sound">
+      <div class="ctl ctl-preset">
+        <label for="preset">PRESET</label>
+        <select id="preset"></select>
+      </div>
 
-    <div class="ctl bpm-ctl">
-      <label for="bpm">BPM <span id="bpm-val" class="val">145</span></label>
-      <input type="range" id="bpm" min="90" max="180" step="1" value="145">
+      <div class="ctl">
+        <label for="root">ROOT</label>
+        <select id="root">
+          <option value="26">D1</option>
+          <option value="27">D#1</option>
+          <option value="28" selected>E1</option>
+          <option value="29">F1</option>
+          <option value="30">F#1</option>
+          <option value="31">G1</option>
+          <option value="33">A1</option>
+        </select>
+      </div>
+
+      <div class="ctl">
+        <label for="scale">SCALE</label>
+        <select id="scale">
+          <option value="phrygian" selected>Phrygian</option>
+          <option value="phrygianDom">Phrygian Dominant</option>
+          <option value="harmonicMinor">Harmonic Minor</option>
+          <option value="minor">Natural Minor</option>
+          <option value="major">Major</option>
+          <option value="mixolydian">Mixolydian</option>
+          <option value="doubleHarmonic">Bhairav (Dbl Harm)</option>
+        </select>
+      </div>
     </div>
 
-    <div class="ctl">
-      <label for="preset">PRESET</label>
-      <select id="preset"></select>
+    <div class="tgroup tg-time">
+      <div class="ctl bpm-ctl">
+        <label for="bpm">BPM <span id="bpm-val" class="val">145</span></label>
+        <input type="range" id="bpm" min="90" max="200" step="1" value="145"
+               title="90&ndash;200. Full-on sits at 140&ndash;148; hi-tech and darkpsy live at 170&ndash;200.">
+      </div>
+
+      <div class="ctl">
+        <label for="swing">SWING <span id="swing-val" class="val">0%</span></label>
+        <input type="range" id="swing" min="0" max="40" step="1" value="0">
+      </div>
     </div>
 
-    <div class="ctl">
-      <label for="root">ROOT</label>
-      <select id="root">
-        <option value="26">D1</option>
-        <option value="27">D#1</option>
-        <option value="28" selected>E1</option>
-        <option value="29">F1</option>
-        <option value="30">F#1</option>
-        <option value="31">G1</option>
-        <option value="33">A1</option>
-      </select>
-    </div>
+    <div class="tgroup tg-out">
+      <div class="ctl master-ctl">
+        <label for="master">MASTER <span id="master-val" class="val">85</span></label>
+        <input type="range" id="master" min="0" max="100" step="1" value="85">
+      </div>
 
-    <div class="ctl">
-      <label for="scale">SCALE</label>
-      <select id="scale">
-        <option value="phrygian" selected>Phrygian</option>
-        <option value="phrygianDom">Phrygian Dominant</option>
-        <option value="harmonicMinor">Harmonic Minor</option>
-        <option value="minor">Natural Minor</option>
-        <option value="major">Major</option>
-        <option value="mixolydian">Mixolydian</option>
-        <option value="doubleHarmonic">Bhairav (Dbl Harm)</option>
-      </select>
+      <div class="ctl export-ctl">
+        <label for="export-reps">LOOPS</label>
+        <input type="number" id="export-reps" min="1" max="64" value="1"
+               title="Render the loop or chain this many times. A 12-bar chain at 4 makes a full track.">
+      </div>
+      <button id="export" class="export-btn" title="Render to WAV: the song chain in SONG mode, 8 bars of the loop otherwise">&#11015; WAV</button>
+      <button id="share" class="share-btn" title="Copy a link that carries this whole beat">&#128279; SHARE</button>
     </div>
-
-    <div class="ctl">
-      <label for="swing">SWING <span id="swing-val" class="val">0%</span></label>
-      <input type="range" id="swing" min="0" max="40" step="1" value="0">
-    </div>
-
-    <div class="ctl master-ctl">
-      <label for="master">MASTER <span id="master-val" class="val">85</span></label>
-      <input type="range" id="master" min="0" max="100" step="1" value="85">
-    </div>
-
-    <button id="build" class="build-btn" title="Queue a 2-bar snare-roll build at the next bar (while playing)" disabled>BUILD</button>
-
-    <div class="ctl export-ctl">
-      <label for="export-reps">&times; REPEAT</label>
-      <input type="number" id="export-reps" min="1" max="64" value="1"
-             title="Render the loop or chain this many times — a 12-bar chain at 4 makes a full track">
-    </div>
-    <button id="export" class="export-btn" title="Render to WAV — the song chain in SONG mode, 8 bars of the loop otherwise">&#11015; WAV</button>
-    <button id="share" class="share-btn" title="Copy a link that carries this whole beat">&#128279; SHARE</button>
-    <button id="restore" class="mini-btn restore-btn" hidden title="Reload the beat you were working on last time">&#8635; RESTORE LAST SESSION</button>
   </div>
 </header>
 
-<div id="banner" class="banner" role="status" aria-live="polite"></div>
+<div class="notice-row">
+  <button id="restore" class="mini-btn restore-btn" hidden title="Reload the beat you were working on last time">&#8635; RESTORE LAST SESSION</button>
+  <div id="banner" class="banner" role="status" aria-live="polite"></div>
+</div>
 
 <section id="viz-wrap" class="viz-wrap">
   <canvas id="viz-gl"></canvas>
@@ -92,14 +102,14 @@
       <span id="viz-preset" class="viz-preset-name"></span>
       <div class="viz-btns">
         <button id="viz-style" class="mini-btn" title="Switch visual style (V)">&#10022; TUNNEL</button>
-        <button id="viz-toggle" class="mini-btn" title="Toggle visualizer">VIZ ON</button>
-        <button id="viz-full" class="mini-btn" title="Fullscreen visualizer">&#x2922;</button>
+        <button id="viz-toggle" class="mini-btn" aria-pressed="true" title="Toggle visualizer">VIZ ON</button>
+        <button id="viz-full" class="mini-btn" aria-label="Fullscreen visualizer" title="Fullscreen visualizer"><span aria-hidden="true">&#x2922;</span></button>
       </div>
     </div>
     <div class="viz-bottom">
       <input id="word" class="word-input" maxlength="12" placeholder="TYPE"
              spellcheck="false" autocomplete="off"
-             title="Type up to 12 letters — they render as beat-reactive pixels">
+             title="Type up to 12 letters. They render as beat-reactive pixels.">
     </div>
   </div>
 </section>
@@ -110,6 +120,8 @@
       <span class="arr-label">PATTERN</span>
       <div id="slot-tabs" class="slot-tabs"></div>
       <button id="dup" class="mini-btn" title="Copy this pattern into the next slot">&#x2750; DUP</button>
+      <button id="undo" class="mini-btn" title="Undo (⌘Z)" disabled>&#8630; UNDO</button>
+      <button id="redo" class="mini-btn" title="Redo (⌘⇧Z)" disabled>&#8631; REDO</button>
     </div>
     <div class="arrange-group grow">
       <span class="arr-label">SONG</span>
@@ -126,14 +138,18 @@
     <label class="gen-lbl">ROT <input type="number" id="gen-rot" min="0" max="15" value="0"></label>
     <button id="gen-euclid" class="mini-btn" title="Spread HITS evenly across 16 steps (euclidean rhythm) on the selected track">EUCLID</button>
     <button id="gen-dice" class="mini-btn" title="Write a random scale-locked melody into the LEAD track">&#127922; MELODY</button>
-    <span class="gen-sep"></span>
-    <button id="undo" class="mini-btn" title="Undo (⌘Z)" disabled>&#8630; UNDO</button>
-    <button id="redo" class="mini-btn" title="Redo (⌘⇧Z)" disabled>&#8631; REDO</button>
-    <button id="auto-rec" class="rec-btn auto-btn" title="Arm, then move SOUND DESIGN sliders while playing — the movement records into this pattern and replays every loop">&#9679; AUTO</button>
-    <button id="auto-clr" class="mini-btn" title="Clear recorded automation from this pattern">CLR AUTO</button>
   </div>
 
   <div id="grid" class="grid"></div>
+
+  <div class="grid-legend">
+    <span><b>Click</b> a step</span>
+    <span><b>Drag</b> to paint</span>
+    <span><b>Shift-click</b> to accent</span>
+    <span class="legend-kbd"><b>Arrows</b> to move &middot; <b>Enter</b> to toggle</span>
+    <button id="step-help" class="mini-btn legend-more"
+            title="Ratchets, probability, pitch, slices and FX kinds for the focused step">&#9881; STEP OPTIONS</button>
+  </div>
 
   <section class="voxpad panel">
     <h2 class="panel-title">VOX PAD
@@ -146,7 +162,7 @@
   </section>
 
   <section class="fredmode panel">
-    <h2 class="panel-title">FRED MODE — real human voice notes
+    <h2 class="panel-title">FRED MODE: real human voice notes
       <span class="pad-hint">record a 10&ndash;20 word line (yours or a friend's) &middot; it slices onto 8 pads &middot; <b>drag a pad (or a piece of the waveform) straight onto the grid</b> &middot; or arm GRID to punch slices in live &middot; ROBOT forces the line onto PITCH while FORMANT bends the character</span>
     </h2>
     <div class="fred-top">
@@ -157,11 +173,11 @@
         <input type="range" id="vpitch" min="-12" max="12" step="1" value="0">
       </div>
       <button id="voice-mode" class="mini-btn voice-mode-btn"
-              title="TAPE = classic playback-rate chipmunk (pitch and speed locked). ROBOT = granular resynthesis — PITCH forces the line onto a note without changing its length, FORMANT moves the vocal character independently">TAPE</button>
+              title="TAPE = classic playback-rate chipmunk (pitch and speed locked). ROBOT = granular resynthesis: PITCH forces the line onto a note without changing its length, FORMANT moves the vocal character independently">TAPE</button>
       <div class="macro fred-formant inactive" id="fred-formant">
         <label for="vformant">FORMANT <span id="vformant-val" class="val">100</span>%</label>
         <input type="range" id="vformant" min="50" max="200" step="1" value="100"
-               title="ROBOT only — resamples the grains: <100% deeper/darker, >100% smaller/brighter, pitch stays put">
+               title="ROBOT only. Resamples the grains: <100% deeper/darker, >100% smaller/brighter, pitch stays put">
       </div>
     </div>
     <div class="pad-row">
@@ -170,13 +186,19 @@
     </div>
     <div class="fred-tts">
       <input id="tts-line" class="tts-input" maxlength="140" placeholder="no mic? type a 10&ndash;20 word line&hellip;" spellcheck="false">
-      <button id="tts-speak" class="mini-btn" title="Spoken live by your device's voice — not part of the WAV export">SPEAK (live only)</button>
+      <button id="tts-speak" class="mini-btn" title="Spoken live by your device's voice, not part of the WAV export">SPEAK</button>
+      <span class="tts-note">live only &mdash; not in the WAV</span>
     </div>
   </section>
 
   <section class="lower">
     <div class="macros panel">
-      <h2 class="panel-title">SOUND DESIGN</h2>
+      <h2 class="panel-title">SOUND DESIGN
+        <span class="title-actions">
+          <button id="auto-rec" class="rec-btn auto-btn" title="Arm, then move any slider below while playing. The movement records into this pattern and replays every loop.">&#9679; AUTO</button>
+          <button id="auto-clr" class="mini-btn" title="Clear recorded automation from this pattern">CLR AUTO</button>
+        </span>
+      </h2>
       <div class="macro-grid">
         <div class="macro">
           <label for="bass-style">BASS VOICE</label>
@@ -210,12 +232,12 @@
         <div class="macro">
           <label for="m-decay">BASS DECAY</label>
           <input type="range" id="m-decay" min="30" max="320" step="1" value="55"
-                 title="Note length — short is the psy roll, long is a dnb/amapiano bass">
+                 title="Note length: short is the psy roll, long is a dnb/amapiano bass">
         </div>
         <div class="macro">
           <label for="m-res">LEAD RESONANCE</label>
           <input type="range" id="m-res" min="1" max="18" step="0.5" value="8"
-                 title="Filter emphasis — high values give the 303 acid squelch">
+                 title="Filter emphasis: high values give the 303 acid squelch">
         </div>
         <div class="macro">
           <label for="m-delay">DELAY MIX</label>
@@ -225,12 +247,12 @@
         <div class="macro">
           <label for="m-drive">DRIVE</label>
           <input type="range" id="m-drive" min="0" max="100" step="1" value="45"
-                 title="Bass saturation — adds harmonics and glue">
+                 title="Bass saturation: adds harmonics and glue">
         </div>
         <div class="macro">
           <label for="m-pump">PUMP</label>
           <input type="range" id="m-pump" min="0" max="95" step="1" value="55"
-                 title="Sidechain depth — how hard the kick ducks everything else">
+                 title="Sidechain depth: how hard the kick ducks everything else">
         </div>
         <div class="macro">
           <label for="m-kickchar">KICK CHARACTER</label>
@@ -240,17 +262,18 @@
         <div class="macro">
           <label for="m-morph">MORPH</label>
           <input type="range" id="m-morph" min="0" max="100" step="1" value="35"
-                 title="Wavetable position for the Morph bass/lead — scans a saw into a narrow bright pulse (automatable with AUTO)">
+                 title="Wavetable position for the Morph bass/lead. Scans a saw into a narrow bright pulse (automatable with AUTO).">
         </div>
       </div>
       <div class="duckdraw">
-        <span class="macro-label">DUCK SHAPE <span class="duck-hint">draw the sidechain — one beat, replayed on every kick &middot; PUMP sets how deep</span></span>
-        <canvas id="duck-canvas" width="256" height="64"
-                title="Draw the gain curve the kick imposes on bass/lead/voices — like Gatekeeper/VolumeShaper"></canvas>
+        <span class="macro-label">DUCK SHAPE <span class="duck-hint">draw the sidechain: one beat, replayed on every kick &middot; PUMP sets how deep</span></span>
+        <canvas id="duck-canvas" width="256" height="64" tabindex="0" role="application"
+                aria-label="Sidechain duck curve editor. Left and right arrows move along the beat, up and down set the level."
+                title="Draw the gain curve the kick imposes on bass/lead/voices, like Gatekeeper or VolumeShaper. Focus it and use arrow keys."></canvas>
         <div class="duck-presets">
           <button class="mini-btn duck-pre" data-duck="classic" title="The classic ramp: instant dip, linear recovery">CLASSIC</button>
-          <button class="mini-btn duck-pre" data-duck="pump" title="Slow exponential swell back in — the EDM pump">PUMP</button>
-          <button class="mini-btn duck-pre" data-duck="gate" title="Hard silence then snap open — trance gate">GATE</button>
+          <button class="mini-btn duck-pre" data-duck="pump" title="Slow exponential swell back in: the EDM pump">PUMP</button>
+          <button class="mini-btn duck-pre" data-duck="gate" title="Hard silence, then snap open: the trance gate">GATE</button>
           <button class="mini-btn duck-pre" data-duck="double" title="Two pumps per beat">DOUBLE</button>
         </div>
       </div>
@@ -259,34 +282,81 @@
     <div class="about panel">
       <h2 class="panel-title">ABOUT THIS SOUND</h2>
       <p id="about-text" class="about-text"></p>
-      <p class="hints">
-        <span><b>click</b> toggle step</span>
-        <span><b>drag</b> paint</span>
-        <span><b>shift+click</b> accent</span>
-        <span><b>scroll</b> on bass/lead/vox = pitch</span>
-        <span><b>alt+click</b> on vox = vowel</span>
-        <span><b>space</b> play/stop</span>
-        <span><b>B</b> build</span>
-        <span><b>V</b> visual style</span>
-        <span><b>1-4</b> pattern A&ndash;D</span>
-        <span><b>drag</b> A&ndash;D tabs into SONG = build the set</span>
-        <span><b>click</b> a SONG block = remove it &middot; <b>scroll</b> = shift its key</span>
-        <span><b>right-click</b> a step = ratchet &times;2&ndash;&times;4</span>
-        <span><b>cmd+scroll</b> a step = probability</span>
-        <span><b>scroll</b> an FX step = zap / snare / riser / crash</span>
-        <span><b>drag</b> a FRED slice onto the grid = place it</span>
-        <span><b>&#8984;Z</b> undo</span>
-        <span><b>drop</b> an audio file on FRED MODE = load a voice</span>
-        <span><b>draw</b> on DUCK SHAPE = custom sidechain pump</span>
-        <span><b>ROBOT</b> in FRED = pitch-locked voice, FORMANT bends it</span>
-      </p>
+      <details class="shortcuts">
+        <summary>All shortcuts &amp; gestures</summary>
+        <p class="hints">
+          <span><b>click</b> toggle step</span>
+          <span><b>drag</b> paint</span>
+          <span><b>shift+click</b> accent</span>
+          <span><b>long-press</b> a step = step options</span>
+          <span><b>scroll</b> on bass/lead/vox = pitch</span>
+          <span><b>alt+click</b> on vox = vowel</span>
+          <span><b>right-click</b> a step = ratchet &times;2&ndash;&times;4</span>
+          <span><b>cmd+scroll</b> a step = probability</span>
+          <span><b>scroll</b> an FX step = zap / snare / riser / crash</span>
+          <span><b>arrows</b> move in the grid &middot; <b>enter</b> toggles</span>
+          <span><b>space</b> play/stop</span>
+          <span><b>B</b> build &middot; <b>V</b> visual style &middot; <b>1-4</b> pattern A&ndash;D</span>
+          <span><b>drag</b> A&ndash;D tabs into SONG = build the set</span>
+          <span><b>click</b> a SONG block = remove it &middot; <b>scroll</b> = shift its key</span>
+          <span><b>drag</b> a FRED slice onto the grid = place it</span>
+          <span><b>drop</b> an audio file on FRED MODE = load a voice</span>
+          <span><b>draw</b> on DUCK SHAPE = custom sidechain pump</span>
+          <span><b>&#8984;Z</b> undo</span>
+        </p>
+      </details>
     </div>
   </section>
 </main>
 
 <footer class="foot">
-  <span>Patterns inspired by the masters — Astrix &middot; Infected Mushroom &middot; Vini Vici &middot; Neelix &middot; Hallucinogen &middot; Astral Projection &middot; Kindzadza &middot; Avicii &middot; Martin Garrix &middot; Swedish House Mafia</span>
+  <p class="foot-line"><b>Built on the psytrance canon:</b> Astrix &middot; Infected Mushroom &middot; Vini Vici &middot; Neelix &middot; Hallucinogen &middot; Astral Projection &middot; Kindzadza</p>
+  <p class="foot-line foot-guests">Crossover presets nod to Avicii, Martin Garrix and Swedish House Mafia: guests in a psy house.</p>
 </footer>
+
+<div id="step-pop" class="step-pop" hidden role="dialog" aria-modal="false" aria-labelledby="step-pop-title">
+  <div class="step-pop-head">
+    <span id="step-pop-title" class="step-pop-title">STEP</span>
+    <button id="step-pop-close" class="mini-btn step-pop-x" aria-label="Close step options">&times;</button>
+  </div>
+  <div class="step-pop-row" data-row="state">
+    <span class="step-pop-label">STEP</span>
+    <div class="step-pop-btns">
+      <button class="mini-btn" data-act="toggle">ON / OFF</button>
+      <button class="mini-btn" data-act="accent">ACCENT</button>
+    </div>
+  </div>
+  <div class="step-pop-row" data-row="pitch">
+    <span class="step-pop-label">PITCH <b id="sp-pitch" class="step-pop-val">&mdash;</b></span>
+    <div class="step-pop-btns">
+      <button class="mini-btn" data-act="pitch-" aria-label="Pitch down">&minus;</button>
+      <button class="mini-btn" data-act="pitch+" aria-label="Pitch up">+</button>
+    </div>
+  </div>
+  <div class="step-pop-row" data-row="vowel">
+    <span class="step-pop-label">VOWEL <b id="sp-vowel" class="step-pop-val">&mdash;</b></span>
+    <div class="step-pop-btns"><button class="mini-btn" data-act="vowel">NEXT VOWEL</button></div>
+  </div>
+  <div class="step-pop-row" data-row="slice">
+    <span class="step-pop-label">SLICE <b id="sp-slice" class="step-pop-val">&mdash;</b></span>
+    <div class="step-pop-btns">
+      <button class="mini-btn" data-act="slice-" aria-label="Previous slice">&minus;</button>
+      <button class="mini-btn" data-act="slice+" aria-label="Next slice">+</button>
+    </div>
+  </div>
+  <div class="step-pop-row" data-row="fx">
+    <span class="step-pop-label">FX <b id="sp-fx" class="step-pop-val">&mdash;</b></span>
+    <div class="step-pop-btns"><button class="mini-btn" data-act="fx">NEXT FX</button></div>
+  </div>
+  <div class="step-pop-row" data-row="ratchet">
+    <span class="step-pop-label">RATCHET <b id="sp-ratchet" class="step-pop-val">&times;1</b></span>
+    <div class="step-pop-btns"><button class="mini-btn" data-act="ratchet">&times;1 &rarr; &times;4</button></div>
+  </div>
+  <div class="step-pop-row" data-row="prob">
+    <span class="step-pop-label">CHANCE <b id="sp-prob" class="step-pop-val">100%</b></span>
+    <div class="step-pop-btns"><button class="mini-btn" data-act="prob">100 &rarr; 25%</button></div>
+  </div>
+</div>
 
 <script src="js/presets.js"></script>
 <script src="js/audio-engine.js"></script>

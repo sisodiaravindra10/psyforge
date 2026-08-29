@@ -125,6 +125,14 @@ the WAV export too.
 - **click** a cell — toggle step · **drag** — paint steps
 - **shift+click** — accent (louder, brighter filter)
 - **scroll** on a BASS or LEAD cell — change pitch (scale degrees, two octaves)
+- **Keyboard**: tab into the grid, then **arrows** move, **Enter** toggles,
+  **Shift+Enter** accents, **+/-** change pitch (or slice, or FX kind), **R**
+  ratchets, **P** sets chance, **O** cycles the vowel, **I** opens step options.
+  Every cell announces its own state to a screen reader.
+- **Long-press a step** (or press **I**, or hit **STEP OPTIONS**) to open the
+  step inspector: ratchet, chance, pitch, slice, vowel and FX kind in one panel.
+  It is the touch and keyboard route to everything the mouse gestures do.
+- The **DUCK SHAPE** curve is keyboard-editable too: focus it, then arrows
 - **space** — play/stop · **B** — build · **1–4** — switch pattern A–D
 - Root note & scale selectors retune the whole pattern (Phrygian is *the* psy scale;
   Phrygian Dominant / Harmonic Minor for goa flavor)

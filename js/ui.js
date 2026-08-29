@@ -41,6 +41,9 @@
 
   /* ---------- grid ---------- */
 
+  let longPressTimer = null;
+  let longPressMoved = false;
+
   function buildGrid() {
     const grid = $('grid');
     grid.innerHTML = '';
@@ -90,11 +93,25 @@
 
       cells[track] = [];
       for (let i = 0; i < 16; i++) {
-        const cell = document.createElement('div');
+        // A real button, not a styled div: the grid IS the instrument, so it
+        // has to be reachable by keyboard and announced by assistive tech.
+        // Roving tabindex keeps 144 cells to a single tab stop.
+        const cell = document.createElement('button');
+        cell.type = 'button';
         cell.className = 'cell' + (Math.floor(i / 4) % 2 ? ' g1' : '');
+        cell.tabIndex = -1;
         const label = document.createElement('span');
         label.className = 'note-label';
+        label.setAttribute('aria-hidden', 'true');
         cell.appendChild(label);
+
+        // Assistive tech activates a button with a synthetic click (detail 0).
+        // Mouse toggling stays on mousedown so drag-painting still works, and
+        // the keyboard path preventDefaults so no click is ever double-counted.
+        cell.addEventListener('click', (e) => {
+          if (e.detail !== 0) return;
+          toggleStep(track, i, e.shiftKey);
+        });
 
         cell.addEventListener('mousedown', (e) => {
           e.preventDefault();
@@ -147,6 +164,33 @@
           renderCell(track, i);
         }, { passive: false });
 
+        // Long-press opens the step inspector — the only route to ratchet,
+        // probability, pitch and FX kind for a finger, which has no
+        // right-click, no wheel and no modifier keys.
+        cell.addEventListener('pointerdown', (e) => {
+          clearTimeout(longPressTimer);
+          const sx = e.clientX, sy = e.clientY;
+          longPressMoved = false;
+          const move = (ev) => {
+            if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 10) {
+              longPressMoved = true;
+              clearTimeout(longPressTimer);
+            }
+          };
+          window.addEventListener('pointermove', move);
+          const done = () => {
+            clearTimeout(longPressTimer);
+            window.removeEventListener('pointermove', move);
+          };
+          window.addEventListener('pointerup', done, { once: true });
+          window.addEventListener('pointercancel', done, { once: true });
+          longPressTimer = setTimeout(() => {
+            if (longPressMoved) return;
+            paint = null;
+            openStepPop(track, i);
+          }, 480);
+        });
+
         cell.dataset.track = track;
         cell.dataset.step = String(i);
         row.appendChild(cell);
@@ -156,6 +200,123 @@
     }
     window.addEventListener('mouseup', () => (paint = null));
     grid.addEventListener('mouseleave', () => (paint = null));
+
+    cells.kick[0].tabIndex = 0; // the grid's single tab stop
+    wireGridKeys(grid);
+  }
+
+  /* ---------- keyboard operation of the grid ----------
+     Arrows move, Enter toggles, Shift+Enter accents, +/- change pitch or
+     slice or FX kind, R ratchets, P sets chance, I opens the inspector.
+     Everything the pointer gestures do, without a pointer. */
+
+  let focusCell = { track: 'kick', step: 0 };
+
+  function moveGridFocus(track, step) {
+    const T = PSY.Sequencer.TRACKS;
+    step = Math.max(0, Math.min(15, step));
+    if (!T.includes(track)) return;
+    cells[focusCell.track][focusCell.step].tabIndex = -1;
+    focusCell = { track, step };
+    const el = cells[track][step];
+    el.tabIndex = 0;
+    el.focus();
+  }
+
+  function toggleStep(track, step, accent) {
+    const st = seq.pattern[track][step];
+    pushUndo(true);
+    if (accent && st.on) st.vel = st.vel > 1 ? 0.85 : 1.2;
+    else st.on = !st.on;
+    renderCell(track, step);
+  }
+
+  // shared by the wheel gesture, the keyboard and the inspector
+  function nudgeNote(track, step, dir) {
+    const meta = TRACK_META[track];
+    if (!meta.pitched && !meta.slice && !meta.fxkind) return false;
+    const st = seq.pattern[track][step];
+    const max = meta.fxkind ? PSY.Sequencer.FX_KINDS.length - 1 : meta.slice ? 7 : PSY.MAX_DEGREE;
+    pushUndo(true);
+    st.note = Math.max(0, Math.min(max, st.note + dir));
+    renderCell(track, step);
+    return true;
+  }
+
+  function cycleRatchet(track, step) {
+    const st = seq.pattern[track][step];
+    if (!st.on) return;
+    pushUndo(true);
+    st.ratchet = ((st.ratchet || 1) % 4) + 1;
+    renderCell(track, step);
+  }
+
+  function cycleProb(track, step, back) {
+    const st = seq.pattern[track][step];
+    if (!st.on) return;
+    pushUndo(true);
+    const P = [1, 0.75, 0.5, 0.25];
+    const cur = P.indexOf(st.prob === undefined ? 1 : st.prob);
+    st.prob = P[(cur + (back ? 3 : 1)) % 4];
+    renderCell(track, step);
+  }
+
+  // FX kinds wrap: zap -> snare -> riser -> crash -> zap
+  function cycleFxKind(track, step) {
+    const st = seq.pattern[track][step];
+    pushUndo(true);
+    st.note = (st.note + 1) % PSY.Sequencer.FX_KINDS.length;
+    renderCell(track, step);
+  }
+
+  function cycleVowel(track, step) {
+    const st = seq.pattern[track][step];
+    if (!TRACK_META[track].vox || !st.on) return;
+    pushUndo(true);
+    const v = PSY.VOWELS;
+    st.vowel = v[(v.indexOf(st.vowel) + 1) % v.length];
+    renderCell(track, step);
+  }
+
+  function wireGridKeys(grid) {
+    const T = PSY.Sequencer.TRACKS;
+    grid.addEventListener('focusin', (e) => {
+      const c = e.target.closest('.cell');
+      if (!c) return;
+      focusCell = { track: c.dataset.track, step: +c.dataset.step };
+      cells[focusCell.track][focusCell.step].tabIndex = 0;
+    });
+
+    grid.addEventListener('keydown', (e) => {
+      const c = e.target.closest('.cell');
+      if (!c) return;
+      const track = c.dataset.track;
+      const step = +c.dataset.step;
+      const ti = T.indexOf(track);
+      const handled = () => { e.preventDefault(); e.stopPropagation(); };
+
+      switch (e.key) {
+        case 'ArrowLeft': handled(); moveGridFocus(track, step - 1); return;
+        case 'ArrowRight': handled(); moveGridFocus(track, step + 1); return;
+        case 'ArrowUp': handled(); moveGridFocus(T[Math.max(0, ti - 1)], step); return;
+        case 'ArrowDown': handled(); moveGridFocus(T[Math.min(T.length - 1, ti + 1)], step); return;
+        case 'Home': handled(); moveGridFocus(track, 0); return;
+        case 'End': handled(); moveGridFocus(track, 15); return;
+        case 'Enter':
+        case ' ':
+          handled();
+          toggleStep(track, step, e.shiftKey);
+          return;
+        case '+': case '=': handled(); nudgeNote(track, step, 1); return;
+        case '-': case '_': handled(); nudgeNote(track, step, -1); return;
+        default: break;
+      }
+      const k = e.key.toLowerCase();
+      if (k === 'r') { handled(); cycleRatchet(track, step); }
+      else if (k === 'p') { handled(); cycleProb(track, step, e.shiftKey); }
+      else if (k === 'i') { handled(); openStepPop(track, step); }
+      else if (k === 'o' && TRACK_META[track].vox) { handled(); cycleVowel(track, step); }
+    });
   }
 
   function renderCell(track, i) {
@@ -177,8 +338,120 @@
       el.firstChild.textContent = 'S' + (st.note + 1);
     } else if (meta.fxkind) {
       const k = PSY.Sequencer.FX_KINDS[st.note] || 'zap';
-      el.firstChild.textContent = k === 'zap' ? '' : k.slice(0, 3).toUpperCase();
+      // every FX kind names itself — an unlabelled lit cell read as a bug
+      el.firstChild.textContent = k.slice(0, 3).toUpperCase();
     }
+
+    // Screen readers get what the eye gets: state, pitch, accent, ratchet, chance.
+    el.setAttribute('aria-pressed', String(!!st.on));
+    let a = `${meta.label} step ${i + 1}, ${st.on ? 'on' : 'off'}`;
+    // the note reads even on a silent step — you can set pitch before you arm it
+    const lbl = el.firstChild.textContent;
+    if (lbl) a += ', ' + lbl.replace('·', ' ');
+    if (st.on) {
+      if (st.vel > 1) a += ', accent';
+      if ((st.ratchet || 1) > 1) a += `, ratchet ${st.ratchet}`;
+      if (prob < 1) a += `, ${Math.round(prob * 100)} percent chance`;
+    }
+    el.setAttribute('aria-label', a);
+    if (stepPop.open && stepPop.track === track && stepPop.step === i) renderStepPop();
+  }
+
+  /* ---------- step inspector ----------
+     One panel carrying every per-step gesture, opened by long-press, by the
+     I key, or by the STEP OPTIONS button. Touch and keyboard reach the deep
+     controls here; the pointer gestures stay as the expert shortcut. */
+
+  const stepPop = { open: false, track: null, step: 0, returnTo: null };
+
+  function openStepPop(track, step) {
+    const pop = $('step-pop');
+    const meta = TRACK_META[track];
+    stepPop.open = true;
+    stepPop.track = track;
+    stepPop.step = step;
+    stepPop.returnTo = cells[track][step];
+
+    pop.hidden = false;
+    pop.style.setProperty('--sp-color', meta.color);
+    for (const row of pop.querySelectorAll('.step-pop-row')) {
+      const kind = row.dataset.row;
+      row.hidden =
+        (kind === 'pitch' && !meta.pitched) ||
+        (kind === 'vowel' && !meta.vox) ||
+        (kind === 'slice' && !meta.slice) ||
+        (kind === 'fx' && !meta.fxkind);
+    }
+    renderStepPop();
+
+    // anchor to the cell, then keep the panel inside the viewport
+    const r = cells[track][step].getBoundingClientRect();
+    const w = 232;
+    const left = Math.max(10, Math.min(window.innerWidth - w - 10, r.left + r.width / 2 - w / 2));
+    const below = r.bottom + 8;
+    const h = pop.offsetHeight;
+    pop.style.left = left + 'px';
+    pop.style.top = (below + h > window.innerHeight - 10 ? Math.max(10, r.top - h - 8) : below) + 'px';
+
+    cells[track][step].classList.add('inspecting');
+    pop.querySelector('[data-act="toggle"]').focus();
+  }
+
+  function closeStepPop(refocus) {
+    if (!stepPop.open) return;
+    stepPop.open = false;
+    $('step-pop').hidden = true;
+    document.querySelectorAll('.cell.inspecting').forEach((c) => c.classList.remove('inspecting'));
+    if (refocus && stepPop.returnTo) stepPop.returnTo.focus();
+  }
+
+  function renderStepPop() {
+    const { track, step } = stepPop;
+    const meta = TRACK_META[track];
+    const st = seq.pattern[track][step];
+    $('step-pop-title').textContent = `${meta.label} · STEP ${step + 1}${st.on ? '' : ' · OFF'}`;
+    $('sp-ratchet').textContent = '×' + (st.ratchet || 1);
+    $('sp-prob').textContent = Math.round((st.prob === undefined ? 1 : st.prob) * 100) + '%';
+    if (meta.pitched) {
+      const base = track === 'bass' ? seq.rootMidi : seq.rootMidi + 24;
+      $('sp-pitch').textContent = PSY.midiName(base + PSY.degreeToSemis(st.note, seq.scale));
+    }
+    if (meta.vox) $('sp-vowel').textContent = (st.vowel || 'ah').toUpperCase();
+    if (meta.slice) $('sp-slice').textContent = 'S' + (st.note + 1);
+    if (meta.fxkind) $('sp-fx').textContent = (PSY.Sequencer.FX_KINDS[st.note] || 'zap').toUpperCase();
+  }
+
+  function wireStepPop() {
+    const pop = $('step-pop');
+    pop.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const { track, step } = stepPop;
+      switch (btn.dataset.act) {
+        case 'toggle': toggleStep(track, step, false); break;
+        case 'accent': toggleStep(track, step, true); break;
+        case 'pitch+': case 'slice+': nudgeNote(track, step, 1); break;
+        case 'pitch-': case 'slice-': nudgeNote(track, step, -1); break;
+        case 'fx': cycleFxKind(track, step); break;
+        case 'vowel': cycleVowel(track, step); break;
+        case 'ratchet': cycleRatchet(track, step); break;
+        case 'prob': cycleProb(track, step); break;
+        default: break;
+      }
+      renderStepPop();
+    });
+
+    $('step-pop-close').addEventListener('click', () => closeStepPop(true));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeStepPop(true);
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (stepPop.open && !e.target.closest('#step-pop') && !e.target.closest('.cell')) closeStepPop(false);
+    });
+
+    $('step-help').addEventListener('click', () => {
+      openStepPop(focusCell.track, focusCell.step);
+    });
   }
 
   function renderAll() {
@@ -549,11 +822,27 @@
     c2.lineWidth = 1.5;
     c2.stroke();
 
+    if (document.activeElement === cv) {
+      const x = px(Math.min(duckIdx, c.length - 1));
+      c2.strokeStyle = 'rgba(163, 230, 53, 0.9)';
+      c2.lineWidth = 1;
+      c2.beginPath();
+      c2.moveTo(x, 0);
+      c2.lineTo(x, H);
+      c2.stroke();
+      c2.fillStyle = '#a3e635';
+      c2.beginPath();
+      c2.arc(x, py(c[Math.min(duckIdx, c.length - 1)]), 3.5, 0, Math.PI * 2);
+      c2.fill();
+    }
+
     document.querySelectorAll('.duck-pre').forEach((b) => {
       const preset = DUCK_PRESETS[b.dataset.duck];
       b.classList.toggle('armed', preset ? drawn && sameCurve(preset, engine.params.duckCurve) : !drawn);
     });
   }
+
+  let duckIdx = 0; // keyboard cursor along the curve
 
   function wireDuckDraw() {
     const cv = $('duck-canvas');
@@ -598,6 +887,32 @@
     };
     cv.addEventListener('pointerup', stop);
     cv.addEventListener('pointercancel', stop);
+
+    // The canvas is the only draw-only control in the app; without this the
+    // whole sidechain feature is pointer-exclusive.
+    cv.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 0.2 : 0.05;
+      let handled = true;
+      if (e.key === 'ArrowLeft') duckIdx = Math.max(0, duckIdx - 1);
+      else if (e.key === 'ArrowRight') duckIdx = Math.min(DUCK_N - 1, duckIdx + 1);
+      else if (e.key === 'Home') duckIdx = 0;
+      else if (e.key === 'End') duckIdx = DUCK_N - 1;
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        const c = Array.isArray(engine.params.duckCurve)
+          ? engine.params.duckCurve.slice()
+          : duckClassicShape();
+        c[duckIdx] = +Math.max(0, Math.min(1, c[duckIdx] + (e.key === 'ArrowUp' ? step : -step))).toFixed(3);
+        engine.params.duckCurve = c;
+      } else handled = false;
+      if (!handled) return;
+      e.preventDefault();
+      drawDuckShape();
+      const c = engine.params.duckCurve || duckClassicShape();
+      cv.setAttribute('aria-valuetext',
+        `Point ${duckIdx + 1} of ${DUCK_N}, ${Math.round(c[duckIdx] * 100)} percent level`);
+    });
+    cv.addEventListener('focus', drawDuckShape);
+    cv.addEventListener('blur', drawDuckShape);
 
     document.querySelectorAll('.duck-pre').forEach((b) => {
       b.addEventListener('click', () => {
@@ -737,7 +1052,14 @@
     // TTS fallback — a typed line spoken by the OS voice (live layer only)
     $('tts-speak').addEventListener('click', () => {
       const line = $('tts-line').value.trim();
-      if (!line || !window.speechSynthesis) return;
+      if (!line) {
+        flashBanner('Type a line first, then SPEAK plays it through your device voice.', 6000, 'warn');
+        return;
+      }
+      if (!window.speechSynthesis) {
+        flashBanner("This browser has no speech voice. Record the line with REC LINE instead: a real voice is the point of FRED MODE anyway.", 9000, 'warn');
+        return;
+      }
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(line.slice(0, 140));
       u.rate = 1.0;
@@ -779,7 +1101,11 @@
       e.preventDefault();
       zone.classList.remove('dropping');
       const file = e.dataTransfer.files[0];
-      if (!file || !/^audio\//.test(file.type)) return;
+      if (!file) return;
+      if (!/^audio\//.test(file.type)) {
+        flashBanner(`“${file.name}” isn't an audio file. FRED MODE takes audio: a voice memo, WAV, MP3 or M4A.`, 9000, 'warn');
+        return;
+      }
       try {
         engine.init();
         const raw = await file.arrayBuffer();
@@ -791,6 +1117,7 @@
         voicePads.forEach((p) => p.classList.add('loaded'));
       } catch (err) {
         console.error('dropped file decode failed:', err);
+        flashBanner(`“${file.name}” could not be decoded. The file may be corrupt or in a format this browser can't read. Try a WAV or MP3.`, 10000, 'warn');
       }
     });
 
@@ -834,6 +1161,7 @@
         } catch (err) {
           console.error('voice decode failed:', err);
           btn.textContent = '⚠ FAILED — RETRY';
+          flashBanner('That recording could not be decoded. Press REC LINE to try again, or drop an audio file onto FRED MODE.', 10000, 'warn');
         }
         micRecorder = null;
       };
@@ -849,6 +1177,11 @@
     } catch (err) {
       btn.textContent = '⚠ MIC BLOCKED';
       setTimeout(() => (btn.textContent = '🎤 REC LINE'), 2500);
+      flashBanner(
+        err && err.name === 'NotAllowedError'
+          ? 'Microphone blocked. Click the padlock (or camera) icon in your address bar, allow the mic, then press REC LINE again. You can also drop an audio file onto FRED MODE instead.'
+          : 'No microphone found. Drop an audio file onto FRED MODE instead; any voice memo works.',
+        14000, 'warn');
     }
   }
 
@@ -1051,8 +1384,11 @@
     return { B, C, D };
   }
 
-  function applyPreset(id) {
+  function applyPreset(id, opts = {}) {
     const p = PSY.getPreset(id);
+    // A preset replaces all four pattern slots and the chain — the most
+    // destructive act in the app, and previously the only one with no undo.
+    if (!opts.silent) pushUndo();
     seq.currentSlot = 'A';
     seq.loadTracks(p.tracks);
     const { B, C, D } = makeVariations(seq.patterns.A);
@@ -1087,6 +1423,7 @@
     selectSlot('A');
     renderChain();
     renderPads();
+    if (!opts.silent) flashBanner(`Loaded ${p.name}. Your previous beat is one ⌘Z away.`, 7000);
   }
 
   // Push engine/sequencer state OUT to every control. Reads from the live
@@ -1262,7 +1599,7 @@
     selectSlot(d.currentSlot || 'A');
     renderChain();
     renderPads();
-    if (d.needsVoice && !engine.voiceBuffer) flashBanner('This beat uses a voice note — record your own in FRED MODE');
+    if (d.needsVoice && !engine.voiceBuffer) flashBanner('This beat uses a voice note. Record your own in FRED MODE.');
     return true;
   }
 
@@ -1274,9 +1611,13 @@
     }
   }
 
-  function flashBanner(msg, ms = 6000) {
+  // Every failure the user can cause has to say what happened and what to do
+  // about it. `warn` marks the problem states; they linger longer than a
+  // confirmation because the user has to act on them.
+  function flashBanner(msg, ms = 6000, kind = 'info') {
     const b = $('banner');
     b.textContent = msg;
+    b.classList.toggle('warn', kind === 'warn');
     b.classList.add('show');
     clearTimeout(flashBanner._t);
     flashBanner._t = setTimeout(() => b.classList.remove('show'), ms);
@@ -1432,6 +1773,7 @@
     // macros (with automation capture when AUTO is armed)
     for (const id of Object.keys(MACRO_MAP)) bindMacro(id);
     wireDuckDraw();
+    wireStepPop();
 
     // Voice selects: swap the synth topology without reloading a preset (which
     // would overwrite all four slots). Both params are read at trigger time and
@@ -1474,7 +1816,7 @@
       } catch (err) {
         btn.textContent = 'LINK IN URL BAR';
       }
-      flashBanner('Shareable link ready — it carries your patterns, chain and sound settings.');
+      flashBanner('Shareable link ready. It carries your patterns, chain and sound settings.');
       setTimeout(() => (btn.innerHTML = '&#128279; SHARE'), 2600);
     });
 
@@ -1660,13 +2002,13 @@
   // Always boot the curated hero preset so a first visit (and a demo) is the
   // intended sound, then offer a restore instead of silently resurrecting a
   // half-finished session.
-  applyPreset('fullon');
+  applyPreset('fullon', { silent: true });
   updateUndoUi();
 
   // A shared link wins over the local session — it is an explicit intent.
   loadFromHash().then((fromLink) => {
     if (fromLink) {
-      flashBanner('Loaded a shared beat. Edit freely — nothing here overwrites the sender.');
+      flashBanner('Loaded a shared beat. Edit freely: nothing here overwrites the sender.');
       return;
     }
     let saved = null;
