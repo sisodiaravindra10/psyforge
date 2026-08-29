@@ -44,6 +44,31 @@
   let longPressTimer = null;
   let longPressMoved = false;
 
+  // Long-press opens the step inspector: the only route to ratchet, chance,
+  // pitch and FX kind for a finger, which has no right-click, no wheel and no
+  // modifier keys. Shared by the row grid and the ring.
+  function armLongPress(e, track, i) {
+    clearTimeout(longPressTimer);
+    const sx = e.clientX, sy = e.clientY;
+    longPressMoved = false;
+    const move = (ev) => {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 10) {
+        longPressMoved = true;
+        clearTimeout(longPressTimer);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    const done = () => {
+      clearTimeout(longPressTimer);
+      window.removeEventListener('pointermove', move);
+    };
+    window.addEventListener('pointerup', done, { once: true });
+    window.addEventListener('pointercancel', done, { once: true });
+    longPressTimer = setTimeout(() => {
+      if (!longPressMoved) openStepPop(track, i);
+    }, 480);
+  }
+
   function buildGrid() {
     const grid = $('grid');
     grid.innerHTML = '';
@@ -164,32 +189,7 @@
           renderCell(track, i);
         }, { passive: false });
 
-        // Long-press opens the step inspector — the only route to ratchet,
-        // probability, pitch and FX kind for a finger, which has no
-        // right-click, no wheel and no modifier keys.
-        cell.addEventListener('pointerdown', (e) => {
-          clearTimeout(longPressTimer);
-          const sx = e.clientX, sy = e.clientY;
-          longPressMoved = false;
-          const move = (ev) => {
-            if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 10) {
-              longPressMoved = true;
-              clearTimeout(longPressTimer);
-            }
-          };
-          window.addEventListener('pointermove', move);
-          const done = () => {
-            clearTimeout(longPressTimer);
-            window.removeEventListener('pointermove', move);
-          };
-          window.addEventListener('pointerup', done, { once: true });
-          window.addEventListener('pointercancel', done, { once: true });
-          longPressTimer = setTimeout(() => {
-            if (longPressMoved) return;
-            paint = null;
-            openStepPop(track, i);
-          }, 480);
-        });
+        cell.addEventListener('pointerdown', (e) => armLongPress(e, track, i));
 
         cell.dataset.track = track;
         cell.dataset.step = String(i);
@@ -201,7 +201,7 @@
     window.addEventListener('mouseup', () => (paint = null));
     grid.addEventListener('mouseleave', () => (paint = null));
 
-    cells.kick[0].tabIndex = 0; // the grid's single tab stop
+    cells.kick[0].setAttribute('tabindex', '0'); // the grid's single tab stop
     wireGridKeys(grid);
   }
 
@@ -216,10 +216,12 @@
     const T = PSY.Sequencer.TRACKS;
     step = Math.max(0, Math.min(15, step));
     if (!T.includes(track)) return;
-    cells[focusCell.track][focusCell.step].tabIndex = -1;
+    // setAttribute rather than .tabIndex: SVG elements ignore the property
+    const map = activeCells();
+    map[focusCell.track][focusCell.step].setAttribute('tabindex', '-1');
     focusCell = { track, step };
-    const el = cells[track][step];
-    el.tabIndex = 0;
+    const el = map[track][step];
+    el.setAttribute('tabindex', '0');
     el.focus();
   }
 
@@ -281,14 +283,14 @@
   function wireGridKeys(grid) {
     const T = PSY.Sequencer.TRACKS;
     grid.addEventListener('focusin', (e) => {
-      const c = e.target.closest('.cell');
+      const c = e.target.closest('.cell, .ring-cell');
       if (!c) return;
       focusCell = { track: c.dataset.track, step: +c.dataset.step };
-      cells[focusCell.track][focusCell.step].tabIndex = 0;
+      activeCells()[focusCell.track][focusCell.step].setAttribute('tabindex', '0');
     });
 
     grid.addEventListener('keydown', (e) => {
-      const c = e.target.closest('.cell');
+      const c = e.target.closest('.cell, .ring-cell');
       if (!c) return;
       const track = c.dataset.track;
       const step = +c.dataset.step;
@@ -322,11 +324,14 @@
   function renderCell(track, i) {
     const st = seq.pattern[track][i];
     const el = cells[track][i];
+    renderRingCell(track, i, st);
     el.classList.toggle('on', st.on);
     el.classList.toggle('accent', st.on && st.vel > 1);
     el.dataset.ratchet = st.on && (st.ratchet || 1) > 1 ? st.ratchet : '';
     const prob = st.prob === undefined ? 1 : st.prob;
     el.style.opacity = st.on && prob < 1 ? String(0.45 + 0.55 * prob) : '';
+    // a brightness difference is unreadable at low vision: print the number
+    el.dataset.prob = st.on && prob < 1 ? String(Math.round(prob * 100)) : '';
     const meta = TRACK_META[track];
     if (meta.pitched) {
       const base = track === 'bass' ? seq.rootMidi : seq.rootMidi + 24;
@@ -354,7 +359,156 @@
       if (prob < 1) a += `, ${Math.round(prob * 100)} percent chance`;
     }
     el.setAttribute('aria-label', a);
+    const rc = ringCells[track] && ringCells[track][i];
+    if (rc) rc.setAttribute('aria-label', a);
     if (stepPop.open && stepPop.track === track && stepPop.step === i) renderStepPop();
+  }
+
+
+  /* ---------- RING VIEW ----------
+     The same bar, drawn as what it musically is: a cycle. 16 sectors around
+     nine concentric rings, kick innermost, so a psy bar reads as the mandala
+     it sounds like. It is a view, not a second data model — every sector is
+     an SVG button over the same pattern object, sharing renderCell, the step
+     inspector and the keyboard model with the row grid. */
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const RING = { inner: 62, thick: 21, gapDeg: 1.6 };
+  const ringCells = {}; // ringCells[track][step] -> <path>
+  let ringBuilt = false;
+
+  function polar(cx, cy, r, deg) {
+    const a = ((deg - 90) * Math.PI) / 180;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  }
+
+  // one annular sector: the step's slice of its track's ring
+  function sectorPath(cx, cy, r0, r1, a0, a1) {
+    const [x0, y0] = polar(cx, cy, r1, a0);
+    const [x1, y1] = polar(cx, cy, r1, a1);
+    const [x2, y2] = polar(cx, cy, r0, a1);
+    const [x3, y3] = polar(cx, cy, r0, a0);
+    const big = a1 - a0 > 180 ? 1 : 0;
+    return `M${x0} ${y0}A${r1} ${r1} 0 ${big} 1 ${x1} ${y1}L${x2} ${y2}A${r0} ${r0} 0 ${big} 0 ${x3} ${y3}Z`;
+  }
+
+  function buildRing() {
+    const wrap = $('ring');
+    const T = PSY.Sequencer.TRACKS;
+    const outer = RING.inner + T.length * RING.thick;
+    const size = outer * 2 + 16;
+    const c = size / 2;
+
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+    svg.setAttribute('class', 'ring-svg');
+    svg.setAttribute('aria-hidden', 'false');
+
+    // beat spokes: the four downbeats, so the cycle keeps its pulse readable
+    for (let b = 0; b < 4; b++) {
+      const line = document.createElementNS(NS, 'line');
+      const [x0, y0] = polar(c, c, RING.inner - 8, b * 90);
+      const [x1, y1] = polar(c, c, outer + 6, b * 90);
+      line.setAttribute('x1', x0); line.setAttribute('y1', y0);
+      line.setAttribute('x2', x1); line.setAttribute('y2', y1);
+      line.setAttribute('class', 'ring-spoke');
+      svg.appendChild(line);
+    }
+
+    T.forEach((track, ti) => {
+      const meta = TRACK_META[track];
+      const r0 = RING.inner + ti * RING.thick;
+      const r1 = r0 + RING.thick - 2.5;
+      const g = document.createElementNS(NS, 'g');
+      g.setAttribute('class', 'ring-track');
+      g.style.setProperty('--tc', meta.color);
+      g.setAttribute('role', 'group');
+      g.setAttribute('aria-label', meta.label);
+
+      ringCells[track] = [];
+      for (let i = 0; i < 16; i++) {
+        const a0 = i * 22.5 + RING.gapDeg / 2;
+        const a1 = (i + 1) * 22.5 - RING.gapDeg / 2;
+        const path = document.createElementNS(NS, 'path');
+        path.setAttribute('d', sectorPath(c, c, r0, r1, a0, a1));
+        path.setAttribute('class', 'ring-cell' + (Math.floor(i / 4) % 2 ? ' g1' : ''));
+        path.setAttribute('role', 'button');
+        path.setAttribute('tabindex', '-1');
+        path.dataset.track = track;
+        path.dataset.step = String(i);
+
+        path.addEventListener('click', (e) => {
+          if (e.detail === 0) { toggleStep(track, i, e.shiftKey); return; }
+          e.preventDefault();
+          toggleStep(track, i, e.shiftKey);
+        });
+        path.addEventListener('contextmenu', (e) => { e.preventDefault(); cycleRatchet(track, i); });
+        path.addEventListener('pointerdown', (e) => armLongPress(e, track, i));
+        g.appendChild(path);
+        ringCells[track].push(path);
+      }
+      svg.appendChild(g);
+
+      // the track name rides its own ring, at the top of the cycle
+      const label = document.createElementNS(NS, 'text');
+      const [lx, ly] = polar(c, c, r0 + RING.thick / 2, -1.2);
+      label.setAttribute('x', lx);
+      label.setAttribute('y', ly);
+      label.setAttribute('class', 'ring-label');
+      label.setAttribute('aria-hidden', 'true');
+      label.textContent = meta.label;
+      svg.appendChild(label);
+    });
+
+    // playhead spoke
+    const ph = document.createElementNS(NS, 'line');
+    ph.setAttribute('class', 'ring-playhead');
+    ph.setAttribute('id', 'ring-playhead');
+    svg.appendChild(ph);
+    ringPlayheadTo(svg, ph, c, 0, outer);
+
+    wrap.appendChild(svg);
+    wrap._geom = { c, outer };
+    ringBuilt = true;
+    wireGridKeys(wrap); // identical keyboard model to the row grid
+  }
+
+  function ringPlayheadTo(svg, ph, c, step, outer) {
+    const deg = step * 22.5 + 11.25;
+    const [x0, y0] = polar(c, c, RING.inner - 10, deg);
+    const [x1, y1] = polar(c, c, outer + 4, deg);
+    ph.setAttribute('x1', x0); ph.setAttribute('y1', y0);
+    ph.setAttribute('x2', x1); ph.setAttribute('y2', y1);
+  }
+
+  function ringPlayhead(step) {
+    if (!ringBuilt) return;
+    const wrap = $('ring');
+    const svg = wrap.querySelector('svg');
+    const ph = $('ring-playhead');
+    if (svg && ph) ringPlayheadTo(svg, ph, wrap._geom.c, step, wrap._geom.outer);
+  }
+
+  let ringView = false;
+
+  function setView(ring) {
+    if (ring && !ringBuilt) buildRing();
+    ringView = ring;
+    $('grid').hidden = ring;
+    $('ring').hidden = !ring;
+    $('view-row').classList.toggle('armed', !ring);
+    $('view-ring').classList.toggle('armed', ring);
+    $('view-row').setAttribute('aria-pressed', String(!ring));
+    $('view-ring').setAttribute('aria-pressed', String(ring));
+    if (ring) renderAll();
+    // keep the roving tab stop on whichever view is showing
+    const el = activeCells()[focusCell.track][focusCell.step];
+    if (el) el.setAttribute('tabindex', '0');
+  }
+
+  // the two views share one focus model; this picks the visible one
+  function activeCells() {
+    return ringView ? ringCells : cells;
   }
 
   /* ---------- step inspector ----------
@@ -442,6 +596,17 @@
     });
 
     $('step-pop-close').addEventListener('click', () => closeStepPop(true));
+
+    // without a trap, Tab from the last button leaves the document entirely
+    pop.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const items = [...pop.querySelectorAll('button')].filter((b) => b.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeStepPop(true);
     });
@@ -452,6 +617,17 @@
     $('step-help').addEventListener('click', () => {
       openStepPop(focusCell.track, focusCell.step);
     });
+  }
+
+  // the ring mirrors the row: same state, same labels, different geometry
+  function renderRingCell(track, i, st) {
+    const rc = ringCells[track] && ringCells[track][i];
+    if (!rc) return;
+    rc.classList.toggle('on', !!st.on);
+    rc.classList.toggle('accent', !!st.on && st.vel > 1);
+    const prob = st.prob === undefined ? 1 : st.prob;
+    rc.style.opacity = st.on && prob < 1 ? String(0.45 + 0.55 * prob) : '';
+    rc.classList.toggle('ratcheted', !!st.on && (st.ratchet || 1) > 1);
   }
 
   function renderAll() {
@@ -556,6 +732,7 @@
     });
 
     $('mode').addEventListener('click', () => {
+      pushUndo();
       seq.mode = seq.mode === 'loop' ? 'song' : 'loop';
       const btn = $('mode');
       btn.textContent = seq.mode.toUpperCase();
@@ -570,6 +747,7 @@
       b.textContent = '+' + s;
       b.title = 'Append one bar of pattern ' + s;
       b.addEventListener('click', () => {
+        pushUndo();
         seq.chain.push({ s, t: 0 });
         renderChain();
       });
@@ -634,8 +812,11 @@
       }
       b.title = 'bar ' + (idx + 1) + (entry.t ? ' (key ' + (entry.t > 0 ? '+' : '') + entry.t + ' st)' : '') +
         ' — drag to move, click to remove, scroll to shift key';
+      b.setAttribute('aria-label', `Bar ${idx + 1}, pattern ${s}` +
+        (entry.t ? `, key shifted ${entry.t > 0 ? '+' : ''}${entry.t} semitones` : '') + '. Activate to remove.');
       b.addEventListener('wheel', (e) => {
         e.preventDefault();
+        pushUndo(true); // coalesce a run of scroll steps into one undo entry
         entry.t = Math.max(-12, Math.min(12, (entry.t || 0) + (e.deltaY < 0 ? 1 : -1)));
         renderChain();
       }, { passive: false });
@@ -724,6 +905,13 @@
   // Numeric macros only — each is automatable, so `bindMacro` writes to
   // pattern.auto and the sequencer replays it live and offline. Style selects
   // deliberately stay out: a string in an automation lane would render as NaN.
+  // unit suffixes so a readout says what it measures
+  const MACRO_UNIT = {
+    'm-cutoff': 'hertz', 'm-decay': 'milliseconds', 'm-res': '',
+    'm-delay': 'percent', 'm-drive': 'percent', 'm-pump': 'percent',
+    'm-kickchar': 'hertz', 'm-morph': 'percent',
+  };
+
   const MACRO_MAP = {
     'm-cutoff': { param: 'bassCutoff', scale: 1 },
     'm-decay': { param: 'bassDecay', scale: 1 / 1000 },
@@ -736,12 +924,23 @@
     'm-morph': { param: 'wtPos', scale: 1 / 100 },
   };
 
+  // mirror a slider's position into its label and into aria-valuetext, so the
+  // value is recallable by eye and by screen reader
+  function showMacro(id) {
+    const el = $(id);
+    const out = $(id + '-val');
+    if (!el || !out) return;
+    out.textContent = el.value;
+    el.setAttribute('aria-valuetext', el.value + (MACRO_UNIT[id] ? ' ' + MACRO_UNIT[id] : ''));
+  }
+
   function bindMacro(id) {
     const { param, scale, invert } = MACRO_MAP[id];
     $(id).addEventListener('input', (e) => {
       const raw = +e.target.value * scale;
       const value = invert ? 1 - raw : raw;
       engine.setParam(param, value);
+      showMacro(id);
       if (autoRec && seq.playing && engine.ctx) {
         const k = seq.step + Math.round((engine.ctx.currentTime - seq.nextTime) / seq.stepDur);
         const idx = ((k % 16) + 16) % 16;
@@ -758,6 +957,8 @@
     btn.textContent = robot ? 'ROBOT' : 'TAPE';
     btn.classList.toggle('armed', robot);
     $('fred-formant').classList.toggle('inactive', !robot);
+    // dimming alone left a focusable, silently inert slider in TAPE mode
+    $('vformant').disabled = !robot;
   }
 
   /* ---------- DUCK SHAPE: draw the sidechain curve (Gatekeeper-style) ----------
@@ -907,11 +1108,15 @@
       if (!handled) return;
       e.preventDefault();
       drawDuckShape();
+      duckValueText();
+    });
+    const duckValueText = () => {
       const c = engine.params.duckCurve || duckClassicShape();
       cv.setAttribute('aria-valuetext',
         `Point ${duckIdx + 1} of ${DUCK_N}, ${Math.round(c[duckIdx] * 100)} percent level`);
-    });
-    cv.addEventListener('focus', drawDuckShape);
+    };
+    duckValueText();
+    cv.addEventListener('focus', () => { duckValueText(); drawDuckShape(); });
     cv.addEventListener('blur', drawDuckShape);
 
     document.querySelectorAll('.duck-pre').forEach((b) => {
@@ -1451,6 +1656,7 @@
     $('vpitch').value = P.voicePitch;
     $('vpitch-val').textContent = P.voicePitch;
     $('m-morph').value = Math.round((P.wtPos != null ? P.wtPos : 0.35) * 100);
+    for (const id of Object.keys(MACRO_MAP)) showMacro(id);
     $('vformant').value = Math.round((P.voiceFormant || 1) * 100);
     $('vformant-val').textContent = Math.round((P.voiceFormant || 1) * 100);
     syncVoiceMode();
@@ -1506,6 +1712,7 @@
   // Call BEFORE mutating. `coalesce` merges rapid same-gesture edits (drag
   // painting) into one undo entry.
   function pushUndo(coalesce) {
+    autosaveSoon(); // every edit becomes recoverable within seconds
     const now = performance.now();
     if (coalesce && now - undoCoalesceAt < 400 && undoStack.length) {
       undoCoalesceAt = now;
@@ -1603,6 +1810,13 @@
     return true;
   }
 
+  // debounced so a drag-paint does not write 60 times
+  let autosaveTimer = null;
+  function autosaveSoon() {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(autosave, 2500);
+  }
+
   function autosave() {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(serialize()));
@@ -1614,6 +1828,11 @@
   // Every failure the user can cause has to say what happened and what to do
   // about it. `warn` marks the problem states; they linger longer than a
   // confirmation because the user has to act on them.
+  function announce(msg) {
+    const el = $('transport-live');
+    if (el) el.textContent = msg;
+  }
+
   function flashBanner(msg, ms = 6000, kind = 'info') {
     const b = $('banner');
     b.textContent = msg;
@@ -1680,6 +1899,7 @@
       playBtn.querySelector('.play-label').textContent = seq.playing ? 'STOP' : 'PLAY';
       playBtn.querySelector('.play-icon').innerHTML = seq.playing ? '&#9632;' : '&#9654;';
       $('build').disabled = !seq.playing;
+      announce(seq.playing ? `Playing at ${seq.bpm} BPM` : 'Stopped');
       if (!seq.playing) {
         clearPlayhead();
         setChainPlaying(-1);
@@ -1715,6 +1935,9 @@
       } else if (e.key >= '1' && e.key <= '4') {
         selectSlot(PSY.Sequencer.SLOTS[+e.key - 1]);
       } else {
+        // a mouse-focused cell used to let Q-I fire the VOX pads: typing near
+        // the grid made sound the user never asked for
+        if (ae && ae.closest && ae.closest('.cell, .ring-cell, #step-pop')) return;
         const pi = PAD_KEYS.indexOf(e.key.toLowerCase());
         if (pi >= 0 && !e.repeat) padTrigger(pi);
       }
@@ -1774,6 +1997,9 @@
     for (const id of Object.keys(MACRO_MAP)) bindMacro(id);
     wireDuckDraw();
     wireStepPop();
+
+    $('view-row').addEventListener('click', () => setView(false));
+    $('view-ring').addEventListener('click', () => setView(true));
 
     // Voice selects: swap the synth topology without reloading a preset (which
     // would overwrite all four slots). Both params are read at trigger time and
@@ -1893,6 +2119,8 @@
     if (lastPlayhead >= 0) {
       for (const track of PSY.Sequencer.TRACKS) {
         cells[track][lastPlayhead].classList.remove('playhead');
+        const rc = ringCells[track] && ringCells[track][lastPlayhead];
+        if (rc) rc.classList.remove('playhead');
       }
       lastPlayhead = -1;
     }
@@ -1903,7 +2131,10 @@
     clearPlayhead();
     for (const track of PSY.Sequencer.TRACKS) {
       cells[track][i].classList.add('playhead');
+      const rc = ringCells[track] && ringCells[track][i];
+      if (rc) rc.classList.add('playhead');
     }
+    ringPlayhead(i);
     lastPlayhead = i;
   }
 
@@ -1966,6 +2197,7 @@
           for (const [id, m] of Object.entries(MACRO_MAP)) {
             if (m.param === e.param) {
               $(id).value = (m.invert ? 1 - e.value : e.value) / m.scale;
+              showMacro(id);
             }
           }
           break;
@@ -2029,6 +2261,10 @@
   // Respect the OS reduced-motion setting: park the visualizer rather than
   // strobing an unwilling viewer. It is one click to turn back on.
   if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    $('viz-toggle').click();
+  } else if (window.matchMedia && matchMedia('(pointer: coarse)').matches) {
+    // on a phone the visualizer costs a full screen before the grid appears;
+    // it collapses to its 46px strip and expands on demand
     $('viz-toggle').click();
   }
 

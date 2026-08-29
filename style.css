@@ -758,9 +758,25 @@ button:disabled { opacity: 0.4; cursor: default; }
   border-color: transparent;
 }
 
+/* a corner wedge rather than an inset ring: the focus box-shadow is
+   !important and used to wipe the accent marking off a focused cell */
 .cell.on.accent {
-  background: var(--tc);
-  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0 7px, transparent 7px),
+    var(--tc);
+}
+
+/* chance is printed, not just dimmed — opacity alone is unreadable at low vision */
+.cell[data-prob]:not([data-prob=""])::before {
+  content: attr(data-prob);
+  position: absolute;
+  bottom: 1px;
+  left: 3px;
+  font-size: 8px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+  border: 0;
 }
 
 .cell .note-label {
@@ -1063,7 +1079,7 @@ body.slice-dragging .track-row:nth-child(8) .track-chip {
 .macro-label {
   font-size: var(--fs-label);
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.03em;
   color: var(--ink-dim);
 }
 
@@ -1171,7 +1187,6 @@ body.slice-dragging .track-row:nth-child(8) .track-chip {
   .track-vol { width: 38px !important; }
   .track-name { width: 34px; font-size: 10px; letter-spacing: 0; }
   .cell .note-label { font-size: 10px; }
-  .viz-wrap { height: clamp(140px, 20vh, 200px); }
   .notice-row { padding: 0 14px; }
   .transport { margin-left: 0; }
   .tgroup + .tgroup { padding-left: 0; border-left: none; }
@@ -1326,4 +1341,187 @@ body.thump .grid { border-color: color-mix(in srgb, var(--accent) 42%, var(--lin
   .slot-tab { width: 44px; height: 38px; }
   .chain-add .mini-btn { padding: 9px 12px; }
   .step-pop-btns .mini-btn { min-width: 44px; padding: 10px 12px; }
+}
+
+
+/* ============ skip link + screen-reader text ============ */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 45 tab stops used to stand between the keyboard and the instrument */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 100;
+  padding: 10px 16px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--fs-ui);
+  font-weight: 700;
+  border-radius: var(--radius);
+  text-decoration: none;
+  transition: top 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.skip-link:focus { top: 12px; }
+
+/* ============ sequencer head + view switch ============ */
+
+.grid-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+.view-switch { display: flex; gap: 4px; }
+
+.view-switch .mini-btn.armed {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+.chain-hint {
+  font-size: var(--fs-label);
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+.hint-group { flex-basis: 100%; }
+
+/* ============ RING VIEW ============
+   A psytrance bar is a cycle, not a line. Same pattern data, same keyboard
+   model, same step inspector — drawn as concentric rings so the four-on-the-
+   floor reads as radial symmetry instead of a row of boxes. */
+
+.ring-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 18px 16px 22px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  transition: border-color 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ring-wrap[hidden] { display: none; }
+
+body.thump .ring-wrap { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); }
+
+.ring-svg {
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.ring-cell {
+  fill: var(--cell);
+  stroke: transparent;
+  stroke-width: 1;
+  cursor: pointer;
+  transition: fill 0.06s ease;
+}
+
+.ring-cell.g1 { fill: var(--cell-alt); }
+.ring-cell:hover { stroke: var(--tc); }
+.ring-cell.on { fill: color-mix(in srgb, var(--tc) 72%, var(--bg) 28%); }
+.ring-cell.on.accent { fill: var(--tc); stroke: rgba(255, 255, 255, 0.8); stroke-width: 1.5; }
+.ring-cell.ratcheted { stroke: rgba(255, 255, 255, 0.55); stroke-width: 1; stroke-dasharray: 3 3; }
+
+.ring-cell.playhead { stroke: rgba(255, 255, 255, 0.9); stroke-width: 1.5; }
+
+.ring-cell:focus-visible {
+  outline: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.ring-spoke { stroke: var(--line-2); stroke-width: 1; }
+
+.ring-playhead {
+  stroke: var(--ink);
+  stroke-width: 2;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.ring-label {
+  fill: var(--ink-dim);
+  font-family: var(--font-ui);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+
+/* ============ touch + narrow: the instrument comes first ============ */
+
+@media (max-width: 900px) {
+  /* The header used to eat 391px of an 867px screen before a step existed.
+     Two rows now: wordmark + transport controls, then one scrollable strip of
+     parameters. The row itself must still wrap, or BUILD runs off the edge. */
+  .top { align-items: center; gap: 8px 10px; }
+  .brand { flex: 0 0 auto; }
+  .tg-perform { flex: 0 0 auto; margin-left: auto; }
+
+  .transport {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    padding-bottom: 4px;
+    gap: 12px;
+  }
+
+  /* the light show costs a whole fold on a phone; the grid outranks it */
+  .viz-wrap { height: clamp(84px, 13vh, 130px); }
+
+  /* the groups must run horizontally too, or they stack inside the strip
+     and the header grows taller than the fold it was meant to save */
+  .transport .tgroup { flex-wrap: nowrap; flex: 0 0 auto; }
+  .transport .ctl { min-width: 84px; flex: 0 0 auto; }
+  .transport input[type="range"] { width: 92px; }
+
+  /* the chain scrolls as one line rather than wrapping into a wall of bars */
+  .arrange-group.grow { flex: 1 1 100%; }
+  .chain { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
+  .chain-hint { display: none; }
+  .genbar { flex-wrap: nowrap; overflow-x: auto; }
+  .genbar > * { flex: 0 0 auto; }
+
+  /* CLR AUTO was pushed 25px past the viewport edge and clipped away */
+  .title-actions { margin-left: 0; }
+  .panel-title { row-gap: 8px; }
+  .panel { padding: 14px; }
+}
+
+@media (pointer: coarse) {
+  /* the previous round grew the secondary controls and missed the instrument */
+  .cell { height: 44px; }
+  .mini-btn { min-height: 44px; }
+  .rec-btn { min-height: 44px; }
+  .view-switch .mini-btn { min-height: 40px; }
+  .track-chip { height: 30px; }
+  input[type="range"] { height: 34px; }
+  input[type="range"]::-webkit-slider-thumb { width: 18px; height: 18px; margin-top: -7.5px; }
+  input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; }
+  .ring-cell { stroke-width: 1.5; }
 }

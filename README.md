@@ -129,6 +129,11 @@ the WAV export too.
   **Shift+Enter** accents, **+/-** change pitch (or slice, or FX kind), **R**
   ratchets, **P** sets chance, **O** cycles the vowel, **I** opens step options.
   Every cell announces its own state to a screen reader.
+- **ROW / RING** switches the sequencer between straight 16-step rows and a
+  ring view: the same bar drawn as the cycle it musically is, one concentric
+  ring per track, kick innermost, with the playhead sweeping as a spoke. Same
+  pattern data, same keyboard model, same step inspector — a different way to
+  see where your hits sit in the bar.
 - **Long-press a step** (or press **I**, or hit **STEP OPTIONS**) to open the
   step inspector: ratchet, chance, pitch, slice, vowel and FX kind in one panel.
   It is the touch and keyboard route to everything the mouse gestures do.

@@ -11,10 +11,12 @@
 </head>
 <body>
 
+<a href="#grid-heading" class="skip-link">Skip to the sequencer</a>
+
 <header class="top">
   <div class="brand">
     <h1 class="logo">PSYFORGE<span class="beat-dot" aria-hidden="true"></span></h1>
-    <p class="tagline">A psytrance instrument. Every sound synthesized live in your browser.</p>
+    <p class="tagline">Make psytrance in your browser. Press PLAY, then paint the grid.</p>
   </div>
 
   <div class="tgroup tg-perform">
@@ -79,7 +81,7 @@
       </div>
 
       <div class="ctl export-ctl">
-        <label for="export-reps">LOOPS</label>
+        <label for="export-reps">REPEATS</label>
         <input type="number" id="export-reps" min="1" max="64" value="1"
                title="Render the loop or chain this many times. A 12-bar chain at 4 makes a full track.">
       </div>
@@ -92,6 +94,7 @@
 <div class="notice-row">
   <button id="restore" class="mini-btn restore-btn" hidden title="Reload the beat you were working on last time">&#8635; RESTORE LAST SESSION</button>
   <div id="banner" class="banner" role="status" aria-live="polite"></div>
+  <p id="transport-live" class="sr-only" role="status" aria-live="polite"></p>
 </div>
 
 <section id="viz-wrap" class="viz-wrap">
@@ -107,7 +110,7 @@
       </div>
     </div>
     <div class="viz-bottom">
-      <input id="word" class="word-input" maxlength="12" placeholder="TYPE"
+      <input id="word" class="word-input" maxlength="12" placeholder="TYPE" aria-label="Word rendered as beat-reactive pixels in the visualizer"
              spellcheck="false" autocomplete="off"
              title="Type up to 12 letters. They render as beat-reactive pixels.">
     </div>
@@ -128,25 +131,42 @@
       <button id="mode" class="mini-btn mode-btn" title="LOOP repeats the current pattern; SONG plays the chain (one bar per block)">LOOP</button>
       <div id="chain" class="chain" title="Drag A&ndash;D pattern tabs in here to build the set &middot; drag blocks to reorder &middot; click to remove"></div>
       <div id="chain-add" class="chain-add"></div>
+      <span class="chain-hint">one block = one bar &middot; click removes &middot; scroll shifts its key</span>
     </div>
   </section>
 
   <div class="genbar">
     <span class="arr-label">GENERATE</span>
-    <select id="gen-track" title="Track to write the euclidean rhythm into"></select>
+    <select id="gen-track" aria-label="Track to generate into" title="Track to write the euclidean rhythm into"></select>
     <label class="gen-lbl">HITS <input type="number" id="gen-hits" min="1" max="16" value="5"></label>
     <label class="gen-lbl">ROT <input type="number" id="gen-rot" min="0" max="15" value="0"></label>
     <button id="gen-euclid" class="mini-btn" title="Spread HITS evenly across 16 steps (euclidean rhythm) on the selected track">EUCLID</button>
     <button id="gen-dice" class="mini-btn" title="Write a random scale-locked melody into the LEAD track">&#127922; MELODY</button>
   </div>
 
-  <div id="grid" class="grid"></div>
+  <div class="grid-head">
+    <h2 id="grid-heading" class="sr-only">Step sequencer</h2>
+    <div class="view-switch" role="group" aria-label="Sequencer view">
+      <button id="view-row" class="mini-btn armed" aria-pressed="true" title="Straight 16-step rows">&#9636; ROW</button>
+      <button id="view-ring" class="mini-btn" aria-pressed="false" title="The same bar as a cycle: 16 steps around a ring, one ring per track">&#9678; RING</button>
+    </div>
+  </div>
+
+  <p id="grid-keys" class="sr-only">Arrow keys move between steps. Enter toggles a step, Shift plus Enter accents it.
+    Plus and minus change pitch, slice or effect. R cycles the ratchet, P the chance, O the vowel.
+    Press I for all options on the focused step.</p>
+
+  <div id="grid" class="grid" role="group" aria-labelledby="grid-heading" aria-describedby="grid-keys"
+       aria-keyshortcuts="R P I O"></div>
+
+  <div id="ring" class="ring-wrap" hidden role="group" aria-labelledby="grid-heading" aria-describedby="grid-keys"
+       aria-keyshortcuts="R P I O"></div>
 
   <div class="grid-legend">
     <span><b>Click</b> a step</span>
     <span><b>Drag</b> to paint</span>
     <span><b>Shift-click</b> to accent</span>
-    <span class="legend-kbd"><b>Arrows</b> to move &middot; <b>Enter</b> to toggle</span>
+    <span class="legend-kbd"><b>Arrows</b> move &middot; <b>Enter</b> toggles &middot; <b>R</b> ratchet &middot; <b>P</b> chance &middot; <b>I</b> options</span>
     <button id="step-help" class="mini-btn legend-more"
             title="Ratchets, probability, pitch, slices and FX kinds for the focused step">&#9881; STEP OPTIONS</button>
   </div>
@@ -185,7 +205,7 @@
       <div id="voice-pads" class="pads"></div>
     </div>
     <div class="fred-tts">
-      <input id="tts-line" class="tts-input" maxlength="140" placeholder="no mic? type a 10&ndash;20 word line&hellip;" spellcheck="false">
+      <input id="tts-line" class="tts-input" maxlength="140" aria-label="Line for your device voice to speak" placeholder="no mic? type a 10&ndash;20 word line&hellip;" spellcheck="false">
       <button id="tts-speak" class="mini-btn" title="Spoken live by your device's voice, not part of the WAV export">SPEAK</button>
       <span class="tts-note">live only &mdash; not in the WAV</span>
     </div>
@@ -225,42 +245,42 @@
           </select>
         </div>
         <div class="macro">
-          <label for="m-cutoff">BASS CUTOFF</label>
+          <label for="m-cutoff">BASS CUTOFF <span id="m-cutoff-val" class="val">750</span> Hz</label>
           <input type="range" id="m-cutoff" min="300" max="1400" step="10" value="750"
                  title="How bright the bass opens on each note">
         </div>
         <div class="macro">
-          <label for="m-decay">BASS DECAY</label>
+          <label for="m-decay">BASS DECAY <span id="m-decay-val" class="val">55</span> ms</label>
           <input type="range" id="m-decay" min="30" max="320" step="1" value="55"
                  title="Note length: short is the psy roll, long is a dnb/amapiano bass">
         </div>
         <div class="macro">
-          <label for="m-res">LEAD RESONANCE</label>
+          <label for="m-res">LEAD RESONANCE <span id="m-res-val" class="val">8</span></label>
           <input type="range" id="m-res" min="1" max="18" step="0.5" value="8"
                  title="Filter emphasis: high values give the 303 acid squelch">
         </div>
         <div class="macro">
-          <label for="m-delay">DELAY MIX</label>
+          <label for="m-delay">DELAY MIX <span id="m-delay-val" class="val">22</span>%</label>
           <input type="range" id="m-delay" min="0" max="85" step="1" value="22"
                  title="How much of the lead/vox/fx goes to the ping-pong echo">
         </div>
         <div class="macro">
-          <label for="m-drive">DRIVE</label>
+          <label for="m-drive">DRIVE <span id="m-drive-val" class="val">45</span>%</label>
           <input type="range" id="m-drive" min="0" max="100" step="1" value="45"
                  title="Bass saturation: adds harmonics and glue">
         </div>
         <div class="macro">
-          <label for="m-pump">PUMP</label>
+          <label for="m-pump">PUMP <span id="m-pump-val" class="val">55</span>%</label>
           <input type="range" id="m-pump" min="0" max="95" step="1" value="55"
                  title="Sidechain depth: how hard the kick ducks everything else">
         </div>
         <div class="macro">
-          <label for="m-kickchar">KICK CHARACTER</label>
+          <label for="m-kickchar">KICK CHARACTER <span id="m-kickchar-val" class="val">1700</span> Hz</label>
           <input type="range" id="m-kickchar" min="200" max="2200" step="20" value="1700"
                  title="Pitch-sweep start: low is a boomy EDM kick, high is the clicky psy kick">
         </div>
         <div class="macro">
-          <label for="m-morph">MORPH</label>
+          <label for="m-morph">MORPH <span id="m-morph-val" class="val">35</span>%</label>
           <input type="range" id="m-morph" min="0" max="100" step="1" value="35"
                  title="Wavetable position for the Morph bass/lead. Scans a saw into a narrow bright pulse (automatable with AUTO).">
         </div>
@@ -294,7 +314,8 @@
           <span><b>right-click</b> a step = ratchet &times;2&ndash;&times;4</span>
           <span><b>cmd+scroll</b> a step = probability</span>
           <span><b>scroll</b> an FX step = zap / snare / riser / crash</span>
-          <span><b>arrows</b> move in the grid &middot; <b>enter</b> toggles</span>
+          <span class="hint-group"><b>In the grid:</b> <b>arrows</b> move &middot; <b>enter</b> toggles &middot; <b>shift+enter</b> accents</span>
+          <span class="hint-group"><b>+</b> / <b>&minus;</b> pitch, slice or FX kind &middot; <b>R</b> ratchet &middot; <b>P</b> chance &middot; <b>O</b> vowel &middot; <b>I</b> step options</span>
           <span><b>space</b> play/stop</span>
           <span><b>B</b> build &middot; <b>V</b> visual style &middot; <b>1-4</b> pattern A&ndash;D</span>
           <span><b>drag</b> A&ndash;D tabs into SONG = build the set</span>
